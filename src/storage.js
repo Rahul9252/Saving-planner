@@ -16,8 +16,9 @@ export const DEFAULT_STATE = {
     rates: { pf: '8.25', nps: '10', mf: '', fd: '7' }, // mf blank = use expected return
   },
   balances: { pf: '', nps: '', mf: '', fd: '' },
-  entries: [], // { id, date: 'YYYY-MM-DD', amount, bucket }
-  settings: { morningOn: true, eveningOn: true, morningHour: 7, eveningHour: 21 },
+  entries: [], // { id, date: 'YYYY-MM-DD', amount, bucket, auto? }
+  recurring: [], // monthly auto-investments (see calc.js)
+  settings: { morningOn: true, eveningOn: true, morningHour: 7, eveningHour: 21, adTestMode: false },
 };
 
 export async function loadState() {
@@ -32,6 +33,7 @@ export async function loadState() {
       balances: { ...DEFAULT_STATE.balances, ...s.balances },
       settings: { ...DEFAULT_STATE.settings, ...s.settings },
       entries: s.entries || [],
+      recurring: s.recurring || [],
     };
   } catch {
     return DEFAULT_STATE;

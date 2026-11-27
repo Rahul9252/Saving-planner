@@ -27,11 +27,12 @@ export default function Log({ plan, entries, onAdd, onDelete }) {
   return (
     <View>
       <Card>
-        <Text style={st.h}>What did you invest today?</Text>
+        <Text style={st.h}>What extra did you invest today?</Text>
         <Text style={st.small}>
           {plan.remainingToday > 0
             ? `${formatINR(plan.remainingToday)} left to hit today's target.`
             : "Today's target is done. Anything extra brings your goal closer!"}
+          {'\n'}PF, NPS and SIPs set up as auto-investments are added automatically. No need to log them here.
         </Text>
         <View style={{ height: 12 }} />
         <Field label="Amount" value={amount} onChangeText={(v) => setAmount(v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 1000" suffix="₹" />
@@ -53,6 +54,7 @@ export default function Log({ plan, entries, onAdd, onDelete }) {
               <Text style={st.itemAmt}>{formatINR(e.amount)}</Text>
               <Text style={st.small}>
                 {e.date} · {BUCKETS.find((b) => b.key === e.bucket)?.label}
+                {e.auto ? '  ·  Auto' : ''}
               </Text>
             </View>
             <Pressable onPress={() => confirmDelete(e)} hitSlop={10}>

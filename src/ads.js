@@ -24,12 +24,20 @@ if (!IN_EXPO_GO) {
 
 let readyPromise = null;
 
+// Status shown in Settings → Ads, so you can see why ads aren't showing.
+let adStatus = IN_EXPO_GO ? 'Ads are off inside Expo Go (they only work in the APK / store app).' : 'Not started yet';
+export const getAdStatus = () => adStatus;
+const setStatus = (s) => {
+  adStatus = s;
+};
+
 /** Consent form (where legally required) → iOS tracking prompt → start AdMob. Runs once. */
 export function initAds() {
   if (!Ads) return Promise.resolve(false);
   if (readyPromise) return readyPromise;
   readyPromise = (async () => {
     try {
+      setStatus('Starting ads…');
       const consent = await Ads.AdsConsent.gatherConsent().catch(() => null);
       if (Platform.OS === 'ios') {
         try {
@@ -37,25 +45,48 @@ export function initAds() {
           await ATT.requestTrackingPermissionsAsync();
         } catch {}
       }
-      if (consent && consent.canRequestAds === false) return false;
-      await Ads.default().initialize();
+      if (consent && consent.canRequestAds === false) {
+        setStatus('Ads blocked: consent not given.');
+        return false;
+      }
+      await (Ads.default || Ads.MobileAds)().initialize();
+      setStatus('Ads started. Waiting for the first ad…');
       return true;
-    } catch {
+    } catch (e) {
+      setStatus(`Ads failed to start: ${e?.message || e}`);
+      readyPromise = null;
       return false;
     }
   })();
   return readyPromise;
 }
 
-function unitId() {
+function unitId(testMode) {
   const real = Platform.OS === 'ios' ? BANNER_IDS.ios : BANNER_IDS.android;
-  return __DEV__ || !real ? Ads.TestIds.ADAPTIVE_BANNER : real;
+  return __DEV__ || testMode || !real ? Ads.TestIds.ADAPTIVE_BANNER : real;
 }
 
 /** Full-width adaptive banner. position: 'top' | 'bottom' (bottom adds a gap above the tab bar). */
-export function AdBanner({ position = 'top' }) {
+export function AdBanner({ position = 'top', testMode = false }) {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  // Retry a failed banner after a minute (new AdMob apps often have no ads at first)
+  useEffect(() => {
+    if (!failed) return;
+    const t = setTimeout(() => {
+      setFailed(false);
+      setAttempt((a) => a + 1);
+    }, 60000);
+    return () => clearTimeout(t);
+  }, [failed]);
+
+  // Switching test mode reloads the banner
+  useEffect(() => {
+    setFailed(false);
+    setAttempt((a) => a + 1);
+  }, [testMode]);
 
   useEffect(() => {
     let alive = true;
@@ -77,9 +108,17 @@ export function AdBanner({ position = 'top' }) {
       }}
     >
       <Ads.BannerAd
-        unitId={unitId()}
+        key={`${attempt}-${testMode}`}
+        unitId={unitId(testMode)}
         size={Ads.BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
-        onAdFailedToLoad={() => setFailed(true)}
+        onAdLoaded={() => setStatus(`Ad showing ✓ (${testMode ? 'test ads' : 'real ads'})`)}
+        onAdFailedToLoad={(e) => {
+          setStatus(
+            `No ad (${testMode ? 'test' : 'real'}): ${e?.code || ''} ${e?.message || ''}`.trim() +
+              (testMode ? '' : '. A new app that is not on Play Store gets few or no real ads. Try "Show test ads".')
+          );
+          setFailed(true);
+        }}
       />
     </View>
   );

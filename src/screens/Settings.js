@@ -1,14 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Switch, Alert, StyleSheet } from 'react-native';
 import { Card, Button, Chip, Label, C } from '../ui';
 import ProfileForm from './ProfileForm';
 import { validateProfile } from '../calc';
+import { getAdStatus } from '../ads';
 
 const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 
 export default function Settings({ state, onSaveProfile, onSaveSettings, onReset }) {
   const [draft, setDraft] = useState(state.profile);
+  const [adStatus, setAdStatus] = useState(getAdStatus());
   const { settings } = state;
+
+  // Refresh the ad status line every few seconds while Settings is open
+  useEffect(() => {
+    const t = setInterval(() => setAdStatus(getAdStatus()), 3000);
+    return () => clearInterval(t);
+  }, []);
 
   const save = () => {
     const err = validateProfile(draft);
@@ -53,6 +61,19 @@ export default function Settings({ state, onSaveProfile, onSaveSettings, onReset
       </Card>
 
       <Card>
+        <Text style={st.h}>Ads</Text>
+        <Text style={st.status}>{adStatus}</Text>
+        <View style={st.switchRow}>
+          <Text style={st.switchLabel}>Show test ads (to check ads work)</Text>
+          <Switch value={!!settings.adTestMode} onValueChange={(v) => onSaveSettings({ ...settings, adTestMode: v })} />
+        </View>
+        <Label style={{ marginTop: 6 }}>
+          If test ads show but real ones don't, the app is fine. AdMob is limiting real ads until the app is on the Play Store.
+          Turn this off again so you earn from real ads.
+        </Label>
+      </Card>
+
+      <Card>
         <Text style={st.h}>Your plan</Text>
         <ProfileForm profile={draft} onChange={setDraft} />
         <Button title="Save & recalculate" onPress={save} />
@@ -66,5 +87,6 @@ export default function Settings({ state, onSaveProfile, onSaveSettings, onReset
 const st = StyleSheet.create({
   h: { fontSize: 16, fontWeight: '800', color: C.text, marginBottom: 10 },
   switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 8 },
-  switchLabel: { fontSize: 15, color: C.text, fontWeight: '600' },
+  switchLabel: { fontSize: 15, color: C.text, fontWeight: '600', flex: 1, paddingRight: 8 },
+  status: { fontSize: 13, color: C.text, backgroundColor: '#F0F5FF', padding: 10, borderRadius: 10, marginBottom: 6 },
 });

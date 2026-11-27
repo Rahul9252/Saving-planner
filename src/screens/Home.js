@@ -38,12 +38,47 @@ export default function Home({ plan, profile, onLog }) {
         ) : null}
         <Text style={st.heroNote}>
           Based on your current investments
-          {plan.monthlyPace > 0 ? ` + ${formatShort(plan.monthlyPace)}/month you logged in the last 30 days` : ''}.
+          {plan.recurringMonthly > 0 ? ` + ${formatShort(plan.recurringMonthly)}/month auto-investments until their end dates` : ''}.
         </Text>
       </Card>
 
       <Card>
-        <Text style={st.h}>Today's target</Text>
+        <Text style={st.h}>Three ways to look at it</Text>
+        <Scenario
+          letter="A"
+          title="Current investments only"
+          sub="Nothing new added, today's balances keep growing"
+          s={plan.scenarios.A}
+          target={target}
+        />
+        <Scenario
+          letter="B"
+          title="+ Auto-investments"
+          sub={
+            plan.recurringMonthly > 0
+              ? `${formatShort(plan.recurringMonthly)}/mo PF, NPS, SIP until their end dates`
+              : 'Add PF / NPS / SIP on the Invest tab'
+          }
+          s={plan.scenarios.B}
+          target={target}
+          highlight
+        />
+        <Scenario
+          letter="C"
+          title={`+ Suggested extra ${plan.sip > 0 ? formatShort(plan.sip) + '/mo' : ''}`}
+          sub={plan.sip > 0 ? `or ${formatShort(plan.lumpSum)} one-time today` : 'No extra needed. You are on track 🎉'}
+          s={plan.scenarios.C}
+          target={target}
+        />
+        {plan.endingEarly.length ? (
+          <Text style={st.small}>
+            Stopping early: {plan.endingEarly.map((e) => `${e.bucket.toUpperCase()} at ${e.label}`).join(', ')}
+          </Text>
+        ) : null}
+      </Card>
+
+      <Card>
+        <Text style={st.h}>Today's extra target</Text>
         {plan.sip <= 0 ? (
           <Text style={st.big}>You're fully funded 🎉</Text>
         ) : (
@@ -69,7 +104,7 @@ export default function Home({ plan, profile, onLog }) {
       <Card>
         <Text style={st.h}>Your retirement goal</Text>
         <Row label={`Corpus needed at ${target}`} value={formatShort(plan.corpus)} strong />
-        <Row label="Your investments will grow to" value={formatShort(plan.projected)} />
+        <Row label="Your investments + auto-investments grow to" value={formatShort(plan.projected)} />
         <Row label="Gap" value={formatShort(plan.gap)} />
         <View style={{ marginTop: 8 }}>
           <ProgressBar value={plan.progress} color={onTrack ? C.good : C.primary} />
@@ -79,7 +114,7 @@ export default function Home({ plan, profile, onLog }) {
 
       {plan.gap > 0 ? (
         <Card>
-          <Text style={st.h}>To close the gap, invest either:</Text>
+          <Text style={st.h}>On top of your auto-investments, add either:</Text>
           <View style={st.optRow}>
             <View style={st.opt}>
               <Text style={st.optLabel}>One-time today</Text>
@@ -109,7 +144,28 @@ export default function Home({ plan, profile, onLog }) {
   );
 }
 
+function Scenario({ letter, title, sub, s, target, highlight }) {
+  const reach = s.goalAge === null ? 'Not before plan-till age' : `Retire at ${s.goalAge.toFixed(1)}`;
+  const diff = s.goalAge === null ? null : s.goalAge - target;
+  const color = s.goalAge === null ? C.bad : diff <= 0.09 ? C.good : diff > 5 ? C.bad : C.warn;
+  return (
+    <View style={[st.scn, highlight && { backgroundColor: '#F0F5FF' }]}>
+      <Text style={st.scnLetter}>{letter}</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={st.scnTitle}>{title}</Text>
+        <Text style={st.small}>{sub}</Text>
+        <Text style={st.small}>Value at {target}: {formatShort(s.value)}</Text>
+      </View>
+      <Text style={[st.scnAge, { color }]}>{reach}</Text>
+    </View>
+  );
+}
+
 const st = StyleSheet.create({
+  scn: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, marginBottom: 8 },
+  scnLetter: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.primary, color: '#fff', textAlign: 'center', lineHeight: 26, fontWeight: '800', overflow: 'hidden' },
+  scnTitle: { fontSize: 15, fontWeight: '800', color: C.text },
+  scnAge: { fontSize: 14, fontWeight: '800', maxWidth: 110, textAlign: 'right' },
   heroSmall: { color: '#fff', opacity: 0.9, fontSize: 15, fontWeight: '600' },
   heroBig: { color: '#fff', fontSize: 44, fontWeight: '900', marginVertical: 2 },
   heroSub: { color: '#fff', fontSize: 16, fontWeight: '700' },

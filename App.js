@@ -8,7 +8,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { C, Card, Title, Button } from './src/ui';
 import { loadState, saveState, resetState, DEFAULT_STATE } from './src/storage';
-import { computePlan, validateProfile, dateKey } from './src/calc';
+import { computePlan, validateProfile, dateKey, pendingCredits } from './src/calc';
 import { rescheduleAll, ensurePermission } from './src/notifications';
 import ProfileForm from './src/screens/ProfileForm';
 import InvestmentsForm from './src/screens/InvestmentsForm';
@@ -16,6 +16,7 @@ import Home from './src/screens/Home';
 import Log from './src/screens/Log';
 import Settings from './src/screens/Settings';
 import { AdBanner } from './src/ads';
+import Recurring, { PendingCredits } from './src/screens/Recurring';
 
 const TABS = [
   { key: 'home', label: 'Home', icon: '🏠' },
@@ -64,9 +65,23 @@ function Main() {
   }, [state, tick]);
 
   const plan = useMemo(
-    () => (state && state.onboarded ? computePlan(state.profile, state.balances, state.entries, new Date()) : null),
+    () =>
+      state && state.onboarded
+        ? computePlan(state.profile, state.balances, state.entries, new Date(), state.recurring)
+        : null,
     [state, tick]
   );
+
+  const pending = useMemo(
+    () => (state && state.onboarded ? pendingCredits(state.recurring, state.profile, new Date()) : []),
+    [state, tick]
+  );
+
+  // Keep the Invest tab's editable balances in sync when balances change elsewhere (logging, confirmations)
+  const balancesKey = state ? JSON.stringify(state.balances) : '';
+  useEffect(() => {
+    if (state) setInvestDraft((d) => (d ? { ...d, balances: state.balances } : d));
+  }, [balancesKey]);
 
   if (!state) {
     return (
@@ -99,6 +114,41 @@ function Main() {
         entries: s.entries.filter((x) => x.id !== id),
         balances: { ...s.balances, [e.bucket]: String(Math.max(0, (Number(s.balances[e.bucket]) || 0) - e.amount)) },
       };
+    });
+
+  // Recurring (auto) investments
+  const saveRecurring = (item) =>
+    setState((s) => {
+      const exists = s.recurring.some((r) => r.id === item.id);
+      return { ...s, recurring: exists ? s.recurring.map((r) => (r.id === item.id ? item : r)) : [...s.recurring, item] };
+    });
+  const deleteRecurring = (id) => setState((s) => ({ ...s, recurring: s.recurring.filter((r) => r.id !== id) }));
+
+  const markProcessed = (s, p) =>
+    s.recurring.map((r) => (r.id === p.itemId ? { ...r, processed: [...(r.processed || []), p.date].slice(-120) } : r));
+
+  const confirmCredit = (p, amount) =>
+    setState((s) => ({
+      ...s,
+      recurring: markProcessed(s, p),
+      entries: [...s.entries, { id: `${Date.now()}-${p.itemId}-${p.date}`, date: p.date, amount, bucket: p.bucket, auto: true }],
+      balances: { ...s.balances, [p.bucket]: String((Number(s.balances[p.bucket]) || 0) + amount) },
+    }));
+
+  const skipCredit = (p) => setState((s) => ({ ...s, recurring: markProcessed(s, p) }));
+
+  const confirmAll = () =>
+    setState((s) => {
+      let next = s;
+      pending.forEach((p) => {
+        next = {
+          ...next,
+          recurring: markProcessed(next, p),
+          entries: [...next.entries, { id: `${Date.now()}-${p.itemId}-${p.date}`, date: p.date, amount: p.amount, bucket: p.bucket, auto: true }],
+          balances: { ...next.balances, [p.bucket]: String((Number(next.balances[p.bucket]) || 0) + p.amount) },
+        };
+      });
+      return next;
     });
 
   const saveInvestments = () => {
@@ -165,8 +215,13 @@ function Main() {
   // ---------- Main app ----------
   return (
     <View style={st.fill}>
-      <Screen scrollRef={scrollRef} withTabs>
-        {tab === 'home' && <Home plan={plan} profile={state.profile} onLog={() => goTab('log')} />}
+      <Screen scrollRef={scrollRef} withTabs adTestMode={!!state.settings.adTestMode}>
+        {tab === 'home' && (
+          <>
+            <PendingCredits pending={pending} onConfirm={confirmCredit} onSkip={skipCredit} onConfirmAll={confirmAll} />
+            <Home plan={plan} profile={state.profile} onLog={() => goTab('log')} />
+          </>
+        )}
         {tab === 'invest' && (
           <Card>
             <Title>Current investments</Title>
@@ -179,26 +234,15 @@ function Main() {
             <Button title="Save & recalculate" onPress={saveInvestments} />
           </Card>
         )}
+        {tab === 'invest' && (
+          <Recurring items={state.recurring} profile={state.profile} onSave={saveRecurring} onDelete={deleteRecurring} />
+        )}
         {tab === 'log' && (
           <Log
             plan={plan}
             entries={state.entries}
-            onAdd={(a, b) => {
-              addEntry(a, b);
-              setInvestDraft((d) => ({
-                ...d,
-                balances: { ...d.balances, [b]: String((Number(d.balances[b]) || 0) + a) },
-              }));
-            }}
-            onDelete={(id) => {
-              const e = state.entries.find((x) => x.id === id);
-              deleteEntry(id);
-              if (e)
-                setInvestDraft((d) => ({
-                  ...d,
-                  balances: { ...d.balances, [e.bucket]: String(Math.max(0, (Number(d.balances[e.bucket]) || 0) - e.amount)) },
-                }));
-            }}
+            onAdd={addEntry}
+            onDelete={deleteEntry}
           />
         )}
         {tab === 'settings' && (
@@ -212,7 +256,7 @@ function Main() {
         )}
       </Screen>
 
-      <AdBanner position="bottom" />
+      <AdBanner position="bottom" testMode={!!state.settings.adTestMode} />
 
       <SafeAreaView edges={['bottom']} style={st.tabBar}>
         {TABS.map((t) => (
@@ -226,11 +270,11 @@ function Main() {
   );
 }
 
-function Screen({ children, scrollRef, withTabs }) {
+function Screen({ children, scrollRef, withTabs, adTestMode }) {
   return (
     <SafeAreaView edges={['top']} style={st.fill}>
       <StatusBar style="dark" />
-      {withTabs ? <AdBanner position="top" /> : null}
+      {withTabs ? <AdBanner position="top" testMode={adTestMode} /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           ref={scrollRef}

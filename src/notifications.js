@@ -46,7 +46,7 @@ export async function rescheduleAll(state) {
 
     for (let d = 0; d < DAYS_AHEAD; d++) {
       const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
-      const plan = computePlan(state.profile, state.balances, state.entries, day);
+      const plan = computePlan(state.profile, state.balances, state.entries, day, state.recurring || []);
       const seed = day.getFullYear() * 400 + day.getMonth() * 32 + day.getDate();
 
       if (settings.morningOn) {
@@ -57,7 +57,7 @@ export async function rescheduleAll(state) {
           const body =
             plan.sip <= 0
               ? `You're on track for your goal! 🎉 ${pick(QUOTES, seed)}`
-              : `Today's target: ${formatINR(amount)}. ${pick(QUOTES, seed)}`;
+              : `Today's extra target: ${formatINR(amount)} (on top of your PF/NPS/SIP). ${pick(QUOTES, seed)}`;
           await Notifications.scheduleNotificationAsync({
             content: { title: 'Good morning! ☀️ Your retirement goal', body },
             trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL },
