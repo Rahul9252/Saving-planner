@@ -7,7 +7,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 // ─── Put your real AdMob banner ad unit IDs here (leave '' to keep test ads) ───
 const BANNER_IDS = {
   android: 'ca-app-pub-3878587534206731/1013490229',
-  ios: '',
+  ios: 'ca-app-pub-3878587534206731/4332294849',
 };
 // App IDs go in app.json → plugins → react-native-google-mobile-ads.
 

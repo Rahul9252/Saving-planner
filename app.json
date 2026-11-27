@@ -35,7 +35,7 @@
         "react-native-google-mobile-ads",
         {
           "androidAppId": "ca-app-pub-3878587534206731~7138421582",
-          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "iosAppId": "ca-app-pub-3878587534206731~3749840916",
           "delayAppMeasurementInit": true,
           "userTrackingUsageDescription": "This lets us show ads that are more relevant to you. Your financial data never leaves your phone."
         }
