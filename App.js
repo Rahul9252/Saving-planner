@@ -15,6 +15,7 @@ import InvestmentsForm from './src/screens/InvestmentsForm';
 import Home from './src/screens/Home';
 import Log from './src/screens/Log';
 import Settings from './src/screens/Settings';
+import { AdBanner } from './src/ads';
 
 const TABS = [
   { key: 'home', label: 'Home', icon: '🏠' },
@@ -211,6 +212,8 @@ function Main() {
         )}
       </Screen>
 
+      <AdBanner position="bottom" />
+
       <SafeAreaView edges={['bottom']} style={st.tabBar}>
         {TABS.map((t) => (
           <Pressable key={t.key} onPress={() => goTab(t.key)} style={st.tab}>
@@ -227,6 +230,7 @@ function Screen({ children, scrollRef, withTabs }) {
   return (
     <SafeAreaView edges={['top']} style={st.fill}>
       <StatusBar style="dark" />
+      {withTabs ? <AdBanner position="top" /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           ref={scrollRef}
