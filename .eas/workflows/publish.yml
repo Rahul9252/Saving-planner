@@ -1,5 +1,6 @@
-# Publishes the app to Expo's servers so it can be opened in Expo Go on your phone.
-# Run it from expo.dev → your project → Workflows → "Publish to Expo Go" → Run.
+# Publishes app updates whenever code is pushed to main.
+#  - branch "main"    → what you open in Expo Go (unchanged)
+#  - branch "preview" → installed Android APKs download this automatically (channel "preview")
 name: Publish to Expo Go
 
 on:
@@ -14,3 +15,10 @@ jobs:
       branch: main
       platform: all
       message: 'Published from workflow'
+
+  publish_apk_update:
+    type: update
+    params:
+      branch: preview
+      platform: android
+      message: 'Update for installed APKs'
