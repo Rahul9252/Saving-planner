@@ -1,0 +1,16 @@
+# Publishes the app to Expo's servers so it can be opened in Expo Go on your phone.
+# Run it from expo.dev → your project → Workflows → "Publish to Expo Go" → Run.
+name: Publish to Expo Go
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: ['main']
+
+jobs:
+  publish_update:
+    type: update
+    params:
+      branch: main
+      platform: all
+      message: 'Published from workflow'

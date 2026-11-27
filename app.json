@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "RetireReady",
-    "slug": "retireready",
+    "slug": "retirement-planner",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -31,6 +31,15 @@
           "color": "#1B6EF3"
         }
       ]
-    ]
+    ],
+    "owner": "rahul9252s-team",
+    "extra": {
+      "eas": {
+        "projectId": "919861e0-81f3-49cb-99f1-de907b52a836"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/919861e0-81f3-49cb-99f1-de907b52a836"
+    }
   }
 }
