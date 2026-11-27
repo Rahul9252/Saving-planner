@@ -1,9 +1,11 @@
 # Builds an installable Android APK you can share.
-# Run it from expo.dev → Retirement planner → Workflows → "Build Android APK" → Run.
+# Starts when a tag beginning with "apk-" is pushed (e.g. apk-v1), or manually from expo.dev.
 name: Build Android APK
 
 on:
   workflow_dispatch: {}
+  push:
+    tags: ['apk-*']
 
 jobs:
   build_android_apk:
