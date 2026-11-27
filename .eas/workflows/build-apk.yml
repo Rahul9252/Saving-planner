@@ -1,11 +1,11 @@
 # Builds an installable Android APK you can share.
-# Starts when a tag beginning with "apk-" is pushed (e.g. apk-v1), or manually from expo.dev.
+# Starts when code is pushed to the "apk" branch, or manually from expo.dev.
 name: Build Android APK
 
 on:
   workflow_dispatch: {}
   push:
-    tags: ['apk-*']
+    branches: ['apk']
 
 jobs:
   build_android_apk:
