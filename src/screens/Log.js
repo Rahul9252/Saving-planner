@@ -1,0 +1,80 @@
+import React, { useState } from 'react';
+import { View, Text, Pressable, Alert, StyleSheet } from 'react-native';
+import { Card, Field, Chip, Button, Label, C } from '../ui';
+import { BUCKETS } from '../calc';
+import { formatINR } from '../format';
+
+export default function Log({ plan, entries, onAdd, onDelete }) {
+  const [amount, setAmount] = useState('');
+  const [bucket, setBucket] = useState('mf');
+
+  const add = () => {
+    const n = Number(amount);
+    if (!(n > 0)) return Alert.alert('Enter an amount', 'How much did you invest today?');
+    onAdd(n, bucket);
+    setAmount('');
+    Alert.alert('Saved ✅', `${formatINR(n)} added. Your plan has been recalculated.`);
+  };
+
+  const confirmDelete = (e) =>
+    Alert.alert('Delete entry?', `${formatINR(e.amount)} on ${e.date}`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => onDelete(e.id) },
+    ]);
+
+  const sorted = [...entries].sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  return (
+    <View>
+      <Card>
+        <Text style={st.h}>What did you invest today?</Text>
+        <Text style={st.small}>
+          {plan.remainingToday > 0
+            ? `${formatINR(plan.remainingToday)} left to hit today's target.`
+            : "Today's target is done. Anything extra brings your goal closer!"}
+        </Text>
+        <View style={{ height: 12 }} />
+        <Field label="Amount" value={amount} onChangeText={(v) => setAmount(v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 1000" suffix="₹" />
+        <Label>Invested in</Label>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {BUCKETS.map((b) => (
+            <Chip key={b.key} label={b.label} active={bucket === b.key} onPress={() => setBucket(b.key)} />
+          ))}
+        </View>
+        <Button title="Save & recalculate" onPress={add} />
+      </Card>
+
+      <Card>
+        <Text style={st.h}>History</Text>
+        {sorted.length === 0 ? <Text style={st.small}>No entries yet. Your first one is a big step!</Text> : null}
+        {sorted.map((e) => (
+          <Pressable key={e.id} onLongPress={() => confirmDelete(e)} style={st.item}>
+            <View>
+              <Text style={st.itemAmt}>{formatINR(e.amount)}</Text>
+              <Text style={st.small}>
+                {e.date} · {BUCKETS.find((b) => b.key === e.bucket)?.label}
+              </Text>
+            </View>
+            <Pressable onPress={() => confirmDelete(e)} hitSlop={10}>
+              <Text style={{ color: C.bad, fontWeight: '700' }}>Delete</Text>
+            </Pressable>
+          </Pressable>
+        ))}
+      </Card>
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  h: { fontSize: 16, fontWeight: '800', color: C.text, marginBottom: 4 },
+  small: { fontSize: 13, color: C.sub, marginTop: 2 },
+  item: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
+  },
+  itemAmt: { fontSize: 16, fontWeight: '800', color: C.text },
+});
