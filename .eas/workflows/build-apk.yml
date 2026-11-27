@@ -1,0 +1,13 @@
+# Builds an installable Android APK you can share.
+# Run it from expo.dev → Retirement planner → Workflows → "Build Android APK" → Run.
+name: Build Android APK
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build_android_apk:
+    type: build
+    params:
+      platform: android
+      profile: preview
