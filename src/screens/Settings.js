@@ -111,6 +111,15 @@ export default function Settings({ state, onSaveProfile, onSaveSettings, onReset
       </Card>
 
       <Card>
+        <Text style={st.h}>Market tab</Text>
+        <View style={st.switchRow}>
+          <Text style={st.switchLabel}>Show the Market tab (FII/DII and indices)</Text>
+          <Switch value={settings.marketTab !== false} onValueChange={(v) => onSaveSettings({ ...settings, marketTab: v })} />
+        </View>
+        <Label>For your personal reference. Data comes from NSE and Yahoo Finance when you open the tab.</Label>
+      </Card>
+
+      <Card>
         <Text style={st.h}>Security</Text>
         <View style={st.switchRow}>
           <Text style={st.switchLabel}>App lock (Face ID / fingerprint)</Text>

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, Alert, AppState, ActivityIndicator,
+  View, Text, ScrollView, Pressable, Alert, AppState, ActivityIndicator, RefreshControl,
   KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -17,6 +17,7 @@ import Log from './src/screens/Log';
 import Settings from './src/screens/Settings';
 import { AdBanner, showRewarded, rewardedAvailable } from './src/ads';
 import Goals from './src/screens/Goals';
+import Market from './src/screens/Market';
 import { FutureEvents, RetirementIncome } from './src/screens/PlanExtras';
 import { formatShort } from './src/format';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -27,6 +28,7 @@ const TABS = [
   { key: 'goals', label: 'Goals', icon: '🎯' },
   { key: 'invest', label: 'Invest', icon: '💼' },
   { key: 'log', label: 'Log', icon: '✍️' },
+  { key: 'market', label: 'Market', icon: '📈' },
   { key: 'settings', label: 'Settings', icon: '⚙️' },
 ];
 
@@ -46,6 +48,8 @@ function Main() {
   const [investDraft, setInvestDraft] = useState(null);
   const [locked, setLocked] = useState(false);
   const [logGoal, setLogGoal] = useState(null); // goal pre-selected when opening Log from a goal
+  const [marketPull, setMarketPull] = useState(0); // pull-to-refresh counter for the Market tab
+  const [marketRefreshing, setMarketRefreshing] = useState(false);
   const bgAt = useRef(0);
   const scrollRef = useRef(null);
 
@@ -316,7 +320,23 @@ function Main() {
   // ---------- Main app ----------
   return (
     <View style={st.fill}>
-      <Screen scrollRef={scrollRef} withTabs adTestMode={!!state.settings.adTestMode}>
+      <Screen
+        scrollRef={scrollRef}
+        withTabs
+        adTestMode={!!state.settings.adTestMode}
+        refreshControl={
+          tab === 'market' ? (
+            <RefreshControl
+              refreshing={marketRefreshing}
+              onRefresh={() => {
+                setMarketRefreshing(true);
+                setMarketPull((n) => n + 1);
+              }}
+            />
+          ) : undefined
+        }
+      >
+        {tab === 'market' && <Market pullCount={marketPull} onRefreshDone={() => setMarketRefreshing(false)} />}
         {tab === 'home' && (
           <>
             <PendingCredits pending={pending} onConfirm={confirmCredit} onSkip={skipCredit} onConfirmAll={confirmAll} />
@@ -406,7 +426,7 @@ function Main() {
       <AdBanner position="bottom" testMode={!!state.settings.adTestMode} />
 
       <SafeAreaView edges={['bottom']} style={st.tabBar}>
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.key !== 'market' || state.settings.marketTab !== false).map((t) => (
           <Pressable key={t.key} onPress={() => goTab(t.key)} style={st.tab}>
             <Text style={{ fontSize: 20, opacity: tab === t.key ? 1 : 0.5 }}>{t.icon}</Text>
             <Text style={[st.tabLabel, tab === t.key && { color: C.primary }]}>{t.label}</Text>
@@ -436,7 +456,7 @@ function LockScreen({ onUnlock }) {
   );
 }
 
-function Screen({ children, scrollRef, withTabs, adTestMode }) {
+function Screen({ children, scrollRef, withTabs, adTestMode, refreshControl }) {
   return (
     <SafeAreaView edges={['top']} style={st.fill}>
       <StatusBar style="dark" />
@@ -445,6 +465,7 @@ function Screen({ children, scrollRef, withTabs, adTestMode }) {
           ref={scrollRef}
           contentContainerStyle={{ padding: 16, paddingBottom: withTabs ? 24 : 40 }}
           keyboardShouldPersistTaps="handled"
+          refreshControl={refreshControl}
         >
           {children}
         </ScrollView>
