@@ -19,11 +19,15 @@ export default function Home({
   onToggleTodaysMoney,
   chartUnlocked,
   onUnlockChart,
+  whatIf,
 }) {
   const target = Number(profile.retireAge);
   const tm = !!settings.todaysMoney;
   // Future amounts → today's money when the switch is on
   const money = (v, years = plan.yearsToRetire) => formatShort(tm ? toTodaysMoney(v, years, profile.inflation) : v);
+  // Both values: future rupees + today's money, e.g. "₹3.45 Cr (₹93 L today)"
+  const both = (v, years = plan.yearsToRetire) =>
+    `${formatShort(v)} (${formatShort(toTodaysMoney(v, years, profile.inflation))} today)`;
 
   const reachable = plan.goalAge !== null;
   const diff = plan.goalDiffYears;
@@ -115,6 +119,14 @@ export default function Home({
               <Text style={st.small}>
                 Invested extra this month: {formatINR(plan.loggedThisMonth)} of {formatINR(plan.sip)}
               </Text>
+              {plan.loggedThisMonth > 0 ? (
+                <Text style={st.effect}>
+                  {plan.aboveTarget > 0 ? `${formatINR(plan.aboveTarget)} more than your target 🎉 ` : ''}
+                  {plan.daysCloser > 0
+                    ? `Your ${formatINR(plan.loggedThisMonth)} this month brought retirement about ${plan.daysCloser} day${plan.daysCloser > 1 ? 's' : ''} closer.`
+                    : `Your ${formatINR(plan.loggedThisMonth)} this month is working for your retirement.`}
+                </Text>
+              ) : null}
             </View>
           </>
         )}
@@ -176,15 +188,15 @@ export default function Home({
 
       <Card>
         <Text style={st.h}>Your retirement goal</Text>
-        <Row label={`Money needed at ${target}`} value={money(plan.corpus)} strong />
-        {plan.incomeSaves > 0 ? <Row label="Saved by pension / rent income" value={`− ${money(plan.incomeSaves)}`} /> : null}
-        <Row label="Your investments + auto-investments grow to" value={money(plan.projected)} />
-        <Row label="Gap" value={money(plan.gap)} />
+        <Row label={`Money needed at ${target}`} value={both(plan.corpus)} strong />
+        {plan.incomeSaves > 0 ? <Row label="Saved by pension / rent income" value={`− ${both(plan.incomeSaves)}`} /> : null}
+        <Row label="Your investments + auto-investments grow to" value={both(plan.projected)} />
+        <Row label="Gap" value={both(plan.gap)} />
         <View style={{ marginTop: 8 }}>
           <ProgressBar value={plan.progress} color={onTrack ? C.good : C.primary} />
           <Text style={st.small}>{Math.round(plan.progress * 100)}% covered</Text>
         </View>
-        {tm ? <Text style={st.small}>Amounts shown in today's money.</Text> : null}
+        <Text style={st.small}>"Today" = the same amount in today's rupees, after {profile.inflation}% inflation a year.</Text>
       </Card>
 
       {goalsExtra > 0 ? (
@@ -194,17 +206,52 @@ export default function Home({
         </Card>
       ) : null}
 
+      {whatIf ? (
+        <Card>
+          <Text style={st.h}>What if things go worse?</Text>
+          <Text style={st.small}>Your plan depends on returns and inflation. Here's how the extra you need changes:</Text>
+          <WhatIfRow label="Your plan (as entered)" extra={plan.sip} age={plan.goalAge} />
+          <WhatIfRow label="All returns 2% lower" extra={whatIf.lowReturn.sip} age={whatIf.lowReturn.goalAge} />
+          <WhatIfRow label="Inflation 1% higher" extra={whatIf.highInflation.sip} age={whatIf.highInflation.goalAge} />
+          <Text style={st.small}>Investing a bit more than your target is a cushion against these.</Text>
+        </Card>
+      ) : null}
+
+      <Card>
+        <Text style={st.h}>Your assumptions</Text>
+        <Row label="Return on MF / expected return" value={`${profile.expectedReturn}%`} />
+        <Row label="PF growth" value={`${profile.rates.pf || 8.25}%`} />
+        <Row label="NPS growth" value={`${profile.rates.nps || 10}%`} />
+        <Row label="FD / RD growth" value={`${profile.rates.fd || 7}%`} />
+        <Row label="Inflation" value={`${profile.inflation}%`} />
+        <Row label="Return after retirement" value={`${profile.postReturn}%`} />
+        <Row label="Money must last till age" value={`${profile.planTillAge}`} />
+        <Text style={st.small}>Change these in Settings (plan) and the Invest tab (growth rates).</Text>
+      </Card>
+
       <Card>
         <Text style={st.h}>How we worked it out</Text>
         <Row label="Monthly expense today" value={formatINR(profile.monthlyExpense)} />
         <Row
           label={`Same lifestyle at ${target} (with ${profile.inflation}% inflation)`}
-          value={`${money(plan.monthlyExpenseAtRetirement)}/mo`}
+          value={`${formatShort(plan.monthlyExpenseAtRetirement)}/mo (${formatINR(profile.monthlyExpense)} today)`}
         />
         <Row label="Years until retirement" value={formatYears(plan.yearsToRetire)} />
         <Row label="Money must last" value={`${plan.retirementYears} yrs (till ${profile.planTillAge})`} />
         <Text style={[st.small, { marginTop: 8 }]}>Estimates only, not financial advice. Real returns and inflation will vary.</Text>
       </Card>
+    </View>
+  );
+}
+
+function WhatIfRow({ label, extra, age }) {
+  return (
+    <View style={st.wiRow}>
+      <Text style={st.wiLabel}>{label}</Text>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Text style={st.wiValue}>{extra > 0 ? `+${formatINR(extra)}/mo` : 'No extra needed'}</Text>
+        <Text style={st.small}>{age === null ? 'not before plan-till age' : `retire at ${age.toFixed(1)} without extra`}</Text>
+      </View>
     </View>
   );
 }
@@ -240,6 +287,10 @@ const st = StyleSheet.create({
   big: { fontSize: 32, fontWeight: '900', color: C.text },
   small: { fontSize: 13, color: C.sub, marginTop: 6 },
   streak: { fontSize: 13, fontWeight: '800', color: C.warn, marginBottom: 8 },
+  effect: { fontSize: 13, color: C.good, fontWeight: '700', marginTop: 8 },
+  wiRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.border },
+  wiLabel: { fontSize: 14, color: C.text, flex: 1, paddingRight: 8 },
+  wiValue: { fontSize: 15, fontWeight: '800', color: C.text },
   quote: { fontSize: 14, color: C.primary, fontStyle: 'italic', marginTop: 14, marginBottom: 4 },
   scn: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, marginBottom: 8 },
   scnLetter: {

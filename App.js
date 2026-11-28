@@ -45,6 +45,7 @@ function Main() {
   const [tick, setTick] = useState(0); // bumps when the app comes back to foreground (new day etc.)
   const [investDraft, setInvestDraft] = useState(null);
   const [locked, setLocked] = useState(false);
+  const [logGoal, setLogGoal] = useState(null); // goal pre-selected when opening Log from a goal
   const bgAt = useRef(0);
   const scrollRef = useRef(null);
 
@@ -108,9 +109,27 @@ function Main() {
     [state, plan]
   );
   const goalsExtra = useMemo(
-    () => (state ? state.goals.reduce((sum, g) => sum + goalPlan(g, state.profile).requiredExtra, 0) : 0),
+    () => (state ? state.goals.reduce((sum, g) => sum + goalPlan(g, state.profile, new Date(), state.entries).requiredExtra, 0) : 0),
     [state]
   );
+
+  // "What if" stress tests: all growth rates 2% lower, or inflation 1% higher
+  const whatIf = useMemo(() => {
+    if (!state || !state.onboarded) return null;
+    const p = state.profile;
+    const minus2 = (v, d) => String(Math.max(0, (Number(v === '' || v == null ? d : v) || 0) - 2));
+    const low = {
+      ...p,
+      expectedReturn: minus2(p.expectedReturn, 12),
+      rates: { pf: minus2(p.rates.pf, 8.25), nps: minus2(p.rates.nps, 10), mf: p.rates.mf === '' ? '' : minus2(p.rates.mf, 12), fd: minus2(p.rates.fd, 7) },
+      postReturn: minus2(p.postReturn, 7),
+    };
+    const hot = { ...p, inflation: String((Number(p.inflation) || 0) + 1) };
+    const extras = { events: state.events, income: state.income };
+    const a = computePlan(low, state.balances, state.entries, new Date(), state.recurring, extras);
+    const b = computePlan(hot, state.balances, state.entries, new Date(), state.recurring, extras);
+    return { lowReturn: { sip: a.sip, goalAge: a.goalAge }, highInflation: { sip: b.sip, goalAge: b.goalAge } };
+  }, [state, tick]);
 
   // Keep the Invest tab's editable balances in sync when balances change elsewhere (logging, confirmations)
   const balancesKey = state ? JSON.stringify(state.balances) : '';
@@ -160,22 +179,37 @@ function Main() {
     Alert.alert('Restored ✅', 'Your backup has been restored.');
   };
   const goTab = (t) => {
+    if (t !== 'log') setLogGoal(null);
     setTab(t);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
   // ---------- Actions ----------
-  const addEntry = (amount, bucket) =>
-    setState((s) => ({
-      ...s,
-      entries: [...s.entries, { id: `${Date.now()}`, date: dateKey(), amount, bucket }],
-      balances: { ...s.balances, [bucket]: String((Number(s.balances[bucket]) || 0) + amount) },
-    }));
+  const addEntry = (amount, bucket, goalId = null) =>
+    setState((s) =>
+      goalId
+        ? {
+            ...s,
+            entries: [...s.entries, { id: `${Date.now()}`, date: dateKey(), amount, goalId }],
+            goals: s.goals.map((g) => (g.id === goalId ? { ...g, saved: (Number(g.saved) || 0) + amount } : g)),
+          }
+        : {
+            ...s,
+            entries: [...s.entries, { id: `${Date.now()}`, date: dateKey(), amount, bucket }],
+            balances: { ...s.balances, [bucket]: String((Number(s.balances[bucket]) || 0) + amount) },
+          }
+    );
 
   const deleteEntry = (id) =>
     setState((s) => {
       const e = s.entries.find((x) => x.id === id);
       if (!e) return s;
+      if (e.goalId)
+        return {
+          ...s,
+          entries: s.entries.filter((x) => x.id !== id),
+          goals: s.goals.map((g) => (g.id === e.goalId ? { ...g, saved: Math.max(0, (Number(g.saved) || 0) - e.amount) } : g)),
+        };
       return {
         ...s,
         entries: s.entries.filter((x) => x.id !== id),
@@ -297,6 +331,7 @@ function Main() {
               onToggleTodaysMoney={(v) => update({ settings: { ...state.settings, todaysMoney: v } })}
               chartUnlocked={chartUnlocked}
               onUnlockChart={unlockChart}
+              whatIf={whatIf}
             />
           </>
         )}
@@ -330,15 +365,22 @@ function Main() {
           <Goals
             goals={state.goals}
             profile={state.profile}
+            entries={state.entries}
             onSave={saveIn('goals')}
             onDelete={deleteIn('goals')}
-            money={(v) => formatShort(v)}
+            onInvest={(id) => {
+              setLogGoal(id);
+              goTab('log');
+            }}
           />
         )}
         {tab === 'log' && (
           <Log
             plan={plan}
             entries={state.entries}
+            key={`log-${logGoal || 'ret'}`}
+            goals={state.goals}
+            initialGoalId={logGoal}
             onAdd={addEntry}
             onDelete={deleteEntry}
           />

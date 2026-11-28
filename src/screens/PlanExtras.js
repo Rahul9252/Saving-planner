@@ -104,7 +104,7 @@ export function RetirementIncome({ items, profile, incomeSaves, onSave, onDelete
       <Text style={st.small}>Pension, rent or annuity you'll receive. It reduces how much you need to save.</Text>
       {incomeSaves > 0 ? (
         <Text style={[st.small, { color: C.good, fontWeight: '700', marginTop: 6 }]}>
-          This income cuts your corpus needed by {formatMoney(incomeSaves)} 🎉
+          This income cuts the money you need at retirement by {formatMoney(incomeSaves)} 🎉 (in rupees of that time)
         </Text>
       ) : null}
       {items.map((it) => (

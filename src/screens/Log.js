@@ -4,16 +4,18 @@ import { Card, Field, Chip, Button, Label, C } from '../ui';
 import { BUCKETS } from '../calc';
 import { formatINR } from '../format';
 
-export default function Log({ plan, entries, onAdd, onDelete }) {
+export default function Log({ plan, entries, goals = [], onAdd, onDelete, initialGoalId = null }) {
   const [amount, setAmount] = useState('');
   const [bucket, setBucket] = useState('mf');
+  const [goalId, setGoalId] = useState(initialGoalId); // null = Retirement (default)
+  const goalName = (id) => goals.find((g) => g.id === id)?.name || 'Goal';
 
   const add = () => {
     const n = Number(amount);
     if (!(n > 0)) return Alert.alert('Enter an amount', 'How much did you invest today?');
-    onAdd(n, bucket);
+    onAdd(n, bucket, goalId);
     setAmount('');
-    Alert.alert('Saved ✅', `${formatINR(n)} added. Your plan has been recalculated.`);
+    Alert.alert('Saved ✅', `${formatINR(n)} added to ${goalId ? goalName(goalId) : 'Retirement'}. Recalculated.`);
   };
 
   const confirmDelete = (e) =>
@@ -27,7 +29,7 @@ export default function Log({ plan, entries, onAdd, onDelete }) {
   return (
     <View>
       <Card>
-        <Text style={st.h}>What extra did you invest today?</Text>
+        <Text style={st.h}>Log an investment</Text>
         <Text style={st.small}>
           {plan.remainingThisMonth > 0
             ? `${formatINR(plan.remainingThisMonth)} left to hit this month's extra target.`
@@ -36,12 +38,25 @@ export default function Log({ plan, entries, onAdd, onDelete }) {
         </Text>
         <View style={{ height: 12 }} />
         <Field label="Amount" value={amount} onChangeText={(v) => setAmount(v.replace(/[^0-9.]/g, ''))} placeholder="e.g. 1000" suffix="₹" />
-        <Label>Invested in</Label>
+        <Label>Invest for</Label>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {BUCKETS.map((b) => (
-            <Chip key={b.key} label={b.label} active={bucket === b.key} onPress={() => setBucket(b.key)} />
+          <Chip label="🏖️ Retirement" active={!goalId} onPress={() => setGoalId(null)} />
+          {goals.map((g) => (
+            <Chip key={g.id} label={`🎯 ${g.name}`} active={goalId === g.id} onPress={() => setGoalId(g.id)} />
           ))}
         </View>
+        {!goalId ? (
+          <>
+            <Label>Invested in</Label>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              {BUCKETS.map((b) => (
+                <Chip key={b.key} label={b.label} active={bucket === b.key} onPress={() => setBucket(b.key)} />
+              ))}
+            </View>
+          </>
+        ) : (
+          <Text style={[st.small, { marginBottom: 8 }]}>Goes into "{goalName(goalId)}" savings, kept separate from retirement.</Text>
+        )}
         <Button title="Save & recalculate" onPress={add} />
       </Card>
 
@@ -53,7 +68,7 @@ export default function Log({ plan, entries, onAdd, onDelete }) {
             <View>
               <Text style={st.itemAmt}>{formatINR(e.amount)}</Text>
               <Text style={st.small}>
-                {e.date} · {BUCKETS.find((b) => b.key === e.bucket)?.label}
+                {e.date} · {e.goalId ? `🎯 ${goalName(e.goalId)}` : BUCKETS.find((b) => b.key === e.bucket)?.label}
                 {e.auto ? '  ·  Auto' : ''}
               </Text>
             </View>

@@ -225,6 +225,7 @@ function goalAge(profile, balances, recurring, extra, age, now, events, income) 
   const planTill = Number(profile.planTillAge);
   const maxMonths = Math.max(0, Math.floor((planTill - age - 1) * 12));
   let hit = null;
+  let prevDiff = null;
   simulate(
     profile,
     balances,
@@ -234,10 +235,14 @@ function goalAge(profile, balances, recurring, extra, age, now, events, income) 
     now,
     (t, have) => {
       if (planTill - (age + t / 12) < 1) return true;
-      if (have >= corpusNeedAt(profile, t / 12, age, income)) {
-        hit = age + t / 12;
+      const diff = have - corpusNeedAt(profile, t / 12, age, income);
+      if (diff >= 0) {
+        // Interpolate between last month (short) and this month (enough) → day-level precision
+        const frac = t > 0 && prevDiff !== null && prevDiff < 0 ? prevDiff / (prevDiff - diff) : 1;
+        hit = t > 0 ? age + (t - 1 + frac) / 12 : age;
         return true;
       }
+      prevDiff = diff;
       return false;
     },
     events
@@ -313,13 +318,26 @@ export function computePlan(profile, balances, entries = [], now = new Date(), r
   const chart = extras.withChart ? chartSeries(profile, balances, active, sip, age, now, events, income, chartEnd) : [];
 
   // Daily target = extra SIP spread over this month; only manual (non-auto) entries count against it
-  const manual = entries.filter((e) => !e.auto);
+  const manual = entries.filter((e) => !e.auto && !e.goalId);
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const dailyTarget = sip / daysInMonth;
   const todayKey = dateKey(now);
   const loggedToday = manual.filter((e) => e.date === todayKey).reduce((s, e) => s + Number(e.amount), 0);
   const monthPrefix = todayKey.slice(0, 7);
   const loggedThisMonth = manual.filter((e) => e.date.startsWith(monthPrefix)).reduce((s, e) => s + Number(e.amount), 0);
+
+  // How much closer retirement got thanks to this month's extra investments
+  let daysCloser = 0;
+  if (loggedThisMonth > 0 && goalB !== null) {
+    const without = { ...balances };
+    manual
+      .filter((e) => e.date.startsWith(monthPrefix))
+      .forEach((e) => {
+        without[e.bucket] = Math.max(0, (Number(without[e.bucket]) || 0) - Number(e.amount));
+      });
+    const goalWithout = goalAge(profile, without, active, 0, age, now, events, income);
+    if (goalWithout !== null) daysCloser = Math.max(0, Math.round((goalWithout - goalB) * 365.25));
+  }
 
   // Recurring items that stop before retirement (for the home-screen note)
   const endingEarly = active
@@ -345,6 +363,8 @@ export function computePlan(profile, balances, entries = [], now = new Date(), r
     remainingToday: Math.max(0, dailyTarget - loggedToday),
     loggedThisMonth,
     remainingThisMonth: Math.max(0, sip - loggedThisMonth),
+    aboveTarget: Math.max(0, loggedThisMonth - sip),
+    daysCloser,
     progress: corpus > 0 ? Math.min(1, valueB / corpus) : 1,
     recurringMonthly: monthlyRecurringTotal(active, profile, now),
     endingEarly,
@@ -384,7 +404,7 @@ export function validateProfile(p) {
 
 // ─── Other goals (education, marriage, house…) ────────────────────────────────
 // goal: { id, name, target (today's money), date 'DD-MM-YYYY', saved, monthly, inflate (bool), growth (%) }
-export function goalPlan(goal, profile, now = new Date()) {
+export function goalPlan(goal, profile, now = new Date(), entries = []) {
   const date = parseDate(goal.date);
   const years = date ? Math.max(0, (date - now) / YEAR_MS) : 0;
   const months = Math.max(0, Math.round(years * 12));
@@ -399,7 +419,21 @@ export function goalPlan(goal, profile, now = new Date()) {
   const shortfall = Math.max(0, futureCost - projected);
   let requiredExtra = 0;
   if (shortfall > 0) requiredExtra = months > 0 ? (rm === 0 ? shortfall / months : (shortfall * rm) / (Math.pow(1 + rm, months) - 1)) : shortfall;
+  // This month: contributions logged for this goal, and the monthly target as it stood at the start of the month
+  const mk = dateKey(now).slice(0, 7);
+  const goalEntries = entries.filter((e) => e.goalId === goal.id);
+  const thisMonth = goalEntries.filter((e) => e.date.startsWith(mk)).reduce((s, e) => s + Number(e.amount), 0);
+  const startSaved = Math.max(0, (Number(goal.saved) || 0) - thisMonth);
+  const startFV = startSaved * Math.pow(1 + r, years) + sipFV;
+  const startShort = Math.max(0, futureCost - startFV);
+  let startExtra = 0;
+  if (startShort > 0) startExtra = months > 0 ? (rm === 0 ? startShort / months : (startShort * rm) / (Math.pow(1 + rm, months) - 1)) : startShort;
+  const monthTarget = monthly + startExtra;
+
   return {
+    thisMonth,
+    monthTarget,
+    contributions: goalEntries.slice().sort((a, b) => (a.date < b.date ? 1 : -1)),
     years,
     months,
     futureCost,
@@ -422,7 +456,7 @@ function prevMonthKey(key, n = 1) {
 /** Months in a row (ending last month, plus this month if already met) where extra invested ≥ that month's target. */
 export function monthStreak(entries = [], snapshots = {}, now = new Date()) {
   const manualByMonth = {};
-  entries.filter((e) => !e.auto).forEach((e) => {
+  entries.filter((e) => !e.auto && !e.goalId).forEach((e) => {
     const k = e.date.slice(0, 7);
     manualByMonth[k] = (manualByMonth[k] || 0) + Number(e.amount);
   });
@@ -446,7 +480,7 @@ export function monthStreak(entries = [], snapshots = {}, now = new Date()) {
 /** Last month's summary: total invested (auto + extra) and how many months closer the goal moved. */
 export function lastMonthSummary(entries = [], snapshots = {}, currentGoalAge, now = new Date()) {
   const last = prevMonthKey(monthKey(now));
-  const invested = entries.filter((e) => e.date.startsWith(last)).reduce((s, e) => s + Number(e.amount), 0);
+  const invested = entries.filter((e) => !e.goalId && e.date.startsWith(last)).reduce((s, e) => s + Number(e.amount), 0);
   const snap = snapshots[last];
   let monthsCloser = null;
   if (snap && snap.goalAge != null && currentGoalAge != null) {
