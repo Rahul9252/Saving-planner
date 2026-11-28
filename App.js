@@ -332,6 +332,12 @@ function Main() {
               chartUnlocked={chartUnlocked}
               onUnlockChart={unlockChart}
               whatIf={whatIf}
+              goals={state.goals}
+              entries={state.entries}
+              onInvestGoal={(id) => {
+                setLogGoal(id);
+                goTab('log');
+              }}
             />
           </>
         )}

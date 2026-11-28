@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Switch, StyleSheet } from 'react-native';
 import { Card, Button, ProgressBar, Row, C } from '../ui';
 import { formatINR, formatShort, formatYears } from '../format';
-import { toTodaysMoney } from '../calc';
+import { toTodaysMoney, goalPlan } from '../calc';
 import { QUOTES, pick } from '../quotes';
 import GrowthChart from './Chart';
 
@@ -20,6 +20,9 @@ export default function Home({
   chartUnlocked,
   onUnlockChart,
   whatIf,
+  goals = [],
+  entries = [],
+  onInvestGoal,
 }) {
   const target = Number(profile.retireAge);
   const tm = !!settings.todaysMoney;
@@ -199,12 +202,10 @@ export default function Home({
         <Text style={st.small}>"Today" = the same amount in today's rupees, after {profile.inflation}% inflation a year.</Text>
       </Card>
 
-      {goalsExtra > 0 ? (
-        <Card>
-          <Text style={st.h}>Other goals</Text>
-          <Text style={st.small}>Your other goals need {formatINR(goalsExtra)}/month more. See the Goals tab.</Text>
-        </Card>
-      ) : null}
+      {goals.length ? <Text style={st.section}>Your goals</Text> : null}
+      {goals.map((g) => (
+        <GoalSection key={g.id} goal={g} profile={profile} entries={entries} onInvest={() => onInvestGoal(g.id)} />
+      ))}
 
       {whatIf ? (
         <Card>
@@ -241,6 +242,89 @@ export default function Home({
         <Text style={[st.small, { marginTop: 8 }]}>Estimates only, not financial advice. Real returns and inflation will vary.</Text>
       </Card>
     </View>
+  );
+}
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const monthYear = (d) => `${MON[d.getMonth()]} ${d.getFullYear()}`;
+
+/** Home-screen section for one goal: when you'll reach it, this month's progress, cost vs what you'll have. */
+function GoalSection({ goal, profile, entries, onInvest }) {
+  const gp = goalPlan(goal, profile, new Date(), entries);
+  const due = (() => {
+    const m = String(goal.date || '').match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+    return m ? new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])) : null;
+  })();
+  const both = (v) => `${formatShort(v)} (${formatShort(toTodaysMoney(v, gp.years, profile.inflation))} today)`;
+
+  let color = C.good;
+  let line = '';
+  if (gp.reachYears === null) {
+    color = C.bad;
+    line = 'Not reachable at the current pace';
+  } else if (Math.abs(gp.diffYears) < 1 / 12) {
+    line = 'Right on time 🎯';
+  } else if (gp.diffYears > 0) {
+    color = gp.diffYears > 3 ? C.bad : C.warn;
+    line = `${formatYears(gp.diffYears)} later than needed`;
+  } else {
+    line = `${formatYears(gp.diffYears)} earlier than needed 🎉`;
+  }
+  const monthDone = gp.monthTarget > 0 && gp.thisMonth >= gp.monthTarget;
+
+  return (
+    <Card>
+      <Text style={st.h}>
+        🎯 {goal.name}
+        <Text style={st.small}>{due ? `  ·  needed by ${monthYear(due)}` : ''}</Text>
+      </Text>
+
+      <View style={[st.goalHero, { backgroundColor: color }]}>
+        <Text style={st.goalHeroSmall}>You'll reach it by</Text>
+        <Text style={st.goalHeroBig}>{gp.reachDate ? monthYear(gp.reachDate) : '—'}</Text>
+        <Text style={st.goalHeroSub}>{line}</Text>
+        {gp.reachYears !== null && gp.reachYears > 0 ? (
+          <Text style={st.goalHeroNote}>That's {formatYears(gp.reachYears)} from today, at {formatINR(goal.monthly || 0)}/month.</Text>
+        ) : null}
+      </View>
+
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12 }}>
+        <Text style={[st.body, { flex: 1, fontWeight: '800', marginTop: 0 }]}>This month</Text>
+        {monthDone ? <Text style={{ color: C.good, fontWeight: '800' }}>Done ✅</Text> : null}
+      </View>
+      {gp.monthTarget > 0 ? (
+        <>
+          <Text style={st.small}>
+            Put in {formatINR(gp.thisMonth)} of {formatINR(gp.monthTarget)}
+            {!monthDone ? ` · ${formatINR(gp.monthTarget - gp.thisMonth)} left` : ''}
+          </Text>
+          <View style={{ marginTop: 6 }}>
+            <ProgressBar value={gp.thisMonth / gp.monthTarget} color={C.good} />
+          </View>
+        </>
+      ) : (
+        <Text style={st.small}>No monthly amount needed. You're covered 🎉</Text>
+      )}
+      {gp.thisMonth > 0 && gp.daysCloser > 0 ? (
+        <Text style={st.effect}>
+          Your {formatINR(gp.thisMonth)} this month brought it about {gp.daysCloser} day{gp.daysCloser > 1 ? 's' : ''} closer.
+        </Text>
+      ) : null}
+
+      <View style={{ marginTop: 10 }}>
+        <ProgressBar value={gp.progress} color={gp.onTrack ? C.good : C.primary} />
+        <Text style={st.small}>{Math.round(gp.progress * 100)}% of the cost covered by what you'll have</Text>
+      </View>
+      <Row label="Cost then" value={both(gp.futureCost)} strong />
+      <Row label="You'll have by then" value={both(gp.projected)} />
+      {!gp.onTrack ? (
+        <Text style={[st.small, { color: C.warn, fontWeight: '700' }]}>
+          To be on time: add {formatINR(gp.requiredExtra)}/month more
+          {goal.monthly ? ` (total ${formatINR(gp.requiredExtra + Number(goal.monthly))}/month)` : ''}
+        </Text>
+      ) : null}
+      <Button title={`+ Add money to ${goal.name}`} variant="outline" onPress={onInvest} />
+    </Card>
   );
 }
 
@@ -288,6 +372,12 @@ const st = StyleSheet.create({
   small: { fontSize: 13, color: C.sub, marginTop: 6 },
   streak: { fontSize: 13, fontWeight: '800', color: C.warn, marginBottom: 8 },
   effect: { fontSize: 13, color: C.good, fontWeight: '700', marginTop: 8 },
+  section: { fontSize: 20, fontWeight: '900', color: C.text, marginTop: 6, marginBottom: 10, marginLeft: 4 },
+  goalHero: { borderRadius: 14, padding: 14, marginTop: 6 },
+  goalHeroSmall: { color: '#fff', opacity: 0.9, fontSize: 13, fontWeight: '600' },
+  goalHeroBig: { color: '#fff', fontSize: 30, fontWeight: '900' },
+  goalHeroSub: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  goalHeroNote: { color: '#fff', opacity: 0.85, fontSize: 12, marginTop: 6 },
   wiRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.border },
   wiLabel: { fontSize: 14, color: C.text, flex: 1, paddingRight: 8 },
   wiValue: { fontSize: 15, fontWeight: '800', color: C.text },

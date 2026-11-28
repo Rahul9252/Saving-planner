@@ -430,7 +430,33 @@ export function goalPlan(goal, profile, now = new Date(), entries = []) {
   if (startShort > 0) startExtra = months > 0 ? (rm === 0 ? startShort / months : (startShort * rm) / (Math.pow(1 + rm, months) - 1)) : startShort;
   const monthTarget = monthly + startExtra;
 
+  // When will the goal be reached at the current pace (saved + monthly)? Day-precise.
+  const reachYearsFor = (start) => {
+    let bal = start;
+    let prev = null;
+    for (let t = 0; t <= 600; t++) {
+      const cost = (Number(goal.target) || 0) * (goal.inflate === false ? 1 : Math.pow(1 + i, t / 12));
+      const diff = bal - cost;
+      if (diff >= 0) {
+        const frac = t > 0 && prev !== null && prev < 0 ? prev / (prev - diff) : 1;
+        return t > 0 ? (t - 1 + frac) / 12 : 0;
+      }
+      prev = diff;
+      bal = bal * (1 + rm) + monthly;
+    }
+    return null;
+  };
+  const reachYears = reachYearsFor(Number(goal.saved) || 0);
+  const reachWithout = thisMonth > 0 ? reachYearsFor(startSaved) : reachYears;
+  const goalDaysCloser =
+    reachYears !== null && reachWithout !== null ? Math.max(0, Math.round((reachWithout - reachYears) * 365.25)) : 0;
+  const reachDate = reachYears === null ? null : new Date(now.getTime() + reachYears * YEAR_MS);
+
   return {
+    reachYears, // null = not reachable within 50 years at the current pace
+    reachDate,
+    diffYears: reachYears === null ? null : reachYears - years, // + = later than needed
+    daysCloser: goalDaysCloser,
     thisMonth,
     monthTarget,
     contributions: goalEntries.slice().sort((a, b) => (a.date < b.date ? 1 : -1)),
