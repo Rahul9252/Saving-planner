@@ -1,11 +1,30 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, Switch, StyleSheet } from 'react-native';
 import { Card, Button, ProgressBar, Row, C } from '../ui';
 import { formatINR, formatShort, formatYears } from '../format';
+import { toTodaysMoney } from '../calc';
 import { QUOTES, pick } from '../quotes';
+import GrowthChart from './Chart';
 
-export default function Home({ plan, profile, onLog }) {
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+export default function Home({
+  plan,
+  profile,
+  settings,
+  streak,
+  summary,
+  goalsExtra,
+  onLog,
+  onToggleTodaysMoney,
+  chartUnlocked,
+  onUnlockChart,
+}) {
   const target = Number(profile.retireAge);
+  const tm = !!settings.todaysMoney;
+  // Future amounts → today's money when the switch is on
+  const money = (v, years = plan.yearsToRetire) => formatShort(tm ? toTodaysMoney(v, years, profile.inflation) : v);
+
   const reachable = plan.goalAge !== null;
   const diff = plan.goalDiffYears;
   const onTrack = reachable && diff <= 0.0001;
@@ -26,6 +45,18 @@ export default function Home({ plan, profile, onLog }) {
 
   const today = new Date();
   const seed = today.getFullYear() * 400 + today.getMonth() * 32 + today.getDate();
+  const showSummary = today.getDate() <= 7 && summary && (summary.invested > 0 || summary.monthsCloser);
+  const lastMonthName = summary ? MONTHS[Number(summary.month.slice(5, 7)) - 1] : '';
+
+  const chartData = tm
+    ? plan.chart.map((d, k) => ({
+        age: d.age,
+        A: toTodaysMoney(d.A, k, profile.inflation),
+        B: toTodaysMoney(d.B, k, profile.inflation),
+        C: toTodaysMoney(d.C, k, profile.inflation),
+        need: toTodaysMoney(d.need, k, profile.inflation),
+      }))
+    : plan.chart;
 
   return (
     <View>
@@ -42,6 +73,55 @@ export default function Home({ plan, profile, onLog }) {
         </Text>
       </Card>
 
+      <View style={st.tmRow}>
+        <Text style={st.tmLabel}>Show amounts in today's money</Text>
+        <Switch value={tm} onValueChange={onToggleTodaysMoney} />
+      </View>
+
+      {showSummary ? (
+        <Card style={{ borderWidth: 2, borderColor: C.good }}>
+          <Text style={st.h}>📅 {lastMonthName} summary</Text>
+          <Text style={st.body}>
+            You invested <Text style={{ fontWeight: '800' }}>{formatINR(summary.invested)}</Text> in total.
+          </Text>
+          {summary.monthsCloser ? (
+            <Text style={st.body}>
+              {summary.monthsCloser > 0
+                ? `Your retirement moved ${summary.monthsCloser} month${summary.monthsCloser > 1 ? 's' : ''} closer 🎉`
+                : `Your retirement moved ${-summary.monthsCloser} month${summary.monthsCloser < -1 ? 's' : ''} further away. Let's catch up this month 💪`}
+            </Text>
+          ) : null}
+        </Card>
+      ) : null}
+
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={[st.h, { flex: 1 }]}>This month's extra target</Text>
+          {streak > 0 ? <Text style={st.streak}>🔥 {streak}-month streak</Text> : null}
+        </View>
+        {plan.sip <= 0 ? (
+          <Text style={st.big}>You're fully funded 🎉</Text>
+        ) : (
+          <>
+            <Text style={[st.big, { color: plan.remainingThisMonth <= 0 ? C.good : C.text }]}>
+              {plan.remainingThisMonth <= 0 ? 'Done this month ✅' : formatINR(plan.remainingThisMonth)}
+            </Text>
+            <Text style={st.small}>
+              {plan.remainingThisMonth > 0 ? 'left to invest this month · ' : ''}target {formatINR(plan.sip)} on top of your
+              auto-investments
+            </Text>
+            <View style={{ marginTop: 12 }}>
+              <ProgressBar value={plan.sip ? plan.loggedThisMonth / plan.sip : 1} color={C.good} />
+              <Text style={st.small}>
+                Invested extra this month: {formatINR(plan.loggedThisMonth)} of {formatINR(plan.sip)}
+              </Text>
+            </View>
+          </>
+        )}
+        <Text style={st.quote}>{pick(QUOTES, seed)}</Text>
+        <Button title="+ Log an extra investment" onPress={onLog} />
+      </Card>
+
       <Card>
         <Text style={st.h}>Three ways to look at it</Text>
         <Scenario
@@ -50,6 +130,7 @@ export default function Home({ plan, profile, onLog }) {
           sub="Nothing new added, today's balances keep growing"
           s={plan.scenarios.A}
           target={target}
+          value={money(plan.scenarios.A.value)}
         />
         <Scenario
           letter="B"
@@ -61,6 +142,7 @@ export default function Home({ plan, profile, onLog }) {
           }
           s={plan.scenarios.B}
           target={target}
+          value={money(plan.scenarios.B.value)}
           highlight
         />
         <Scenario
@@ -69,6 +151,7 @@ export default function Home({ plan, profile, onLog }) {
           sub={plan.sip > 0 ? `or ${formatShort(plan.lumpSum)} one-time today` : 'No extra needed. You are on track 🎉'}
           s={plan.scenarios.C}
           target={target}
+          value={money(plan.scenarios.C.value)}
         />
         {plan.endingEarly.length ? (
           <Text style={st.small}>
@@ -78,73 +161,55 @@ export default function Home({ plan, profile, onLog }) {
       </Card>
 
       <Card>
-        <Text style={st.h}>Today's extra target</Text>
-        {plan.sip <= 0 ? (
-          <Text style={st.big}>You're fully funded 🎉</Text>
+        <Text style={st.h}>Growth chart</Text>
+        {chartUnlocked ? (
+          <GrowthChart data={chartData} targetAge={target} />
         ) : (
-          <>
-            <Text style={[st.big, { color: plan.remainingToday <= 0 ? C.good : C.text }]}>
-              {plan.remainingToday <= 0 ? 'Done for today ✅' : formatINR(plan.remainingToday)}
-            </Text>
+          <View>
             <Text style={st.small}>
-              Daily target {formatINR(plan.dailyTarget)} · invested today {formatINR(plan.loggedToday)}
+              See your money grow year by year in each scenario, and exactly when it crosses what you need.
             </Text>
-            <View style={{ marginTop: 12 }}>
-              <ProgressBar value={plan.sip ? plan.loggedThisMonth / plan.sip : 1} color={C.good} />
-              <Text style={st.small}>
-                This month: {formatINR(plan.loggedThisMonth)} of {formatINR(plan.sip)}
-              </Text>
-            </View>
-          </>
+            <Button title="▶ Watch a short ad to unlock (24 hours)" onPress={onUnlockChart} />
+          </View>
         )}
-        <Text style={st.quote}>{pick(QUOTES, seed)}</Text>
-        <Button title="+ Log today's investment" onPress={onLog} />
       </Card>
 
       <Card>
         <Text style={st.h}>Your retirement goal</Text>
-        <Row label={`Corpus needed at ${target}`} value={formatShort(plan.corpus)} strong />
-        <Row label="Your investments + auto-investments grow to" value={formatShort(plan.projected)} />
-        <Row label="Gap" value={formatShort(plan.gap)} />
+        <Row label={`Money needed at ${target}`} value={money(plan.corpus)} strong />
+        {plan.incomeSaves > 0 ? <Row label="Saved by pension / rent income" value={`− ${money(plan.incomeSaves)}`} /> : null}
+        <Row label="Your investments + auto-investments grow to" value={money(plan.projected)} />
+        <Row label="Gap" value={money(plan.gap)} />
         <View style={{ marginTop: 8 }}>
           <ProgressBar value={plan.progress} color={onTrack ? C.good : C.primary} />
-          <Text style={st.small}>{Math.round(plan.progress * 100)}% covered by what you have today</Text>
+          <Text style={st.small}>{Math.round(plan.progress * 100)}% covered</Text>
         </View>
+        {tm ? <Text style={st.small}>Amounts shown in today's money.</Text> : null}
       </Card>
 
-      {plan.gap > 0 ? (
+      {goalsExtra > 0 ? (
         <Card>
-          <Text style={st.h}>On top of your auto-investments, add either:</Text>
-          <View style={st.optRow}>
-            <View style={st.opt}>
-              <Text style={st.optLabel}>One-time today</Text>
-              <Text style={st.optValue}>{formatShort(plan.lumpSum)}</Text>
-            </View>
-            <Text style={st.or}>or</Text>
-            <View style={st.opt}>
-              <Text style={st.optLabel}>Every month (SIP)</Text>
-              <Text style={st.optValue}>{formatShort(plan.sip)}</Text>
-            </View>
-          </View>
-          <Text style={st.small}>At {profile.expectedReturn}% return until age {target}.</Text>
+          <Text style={st.h}>Other goals</Text>
+          <Text style={st.small}>Your other goals need {formatINR(goalsExtra)}/month more. See the Goals tab.</Text>
         </Card>
       ) : null}
 
       <Card>
         <Text style={st.h}>How we worked it out</Text>
         <Row label="Monthly expense today" value={formatINR(profile.monthlyExpense)} />
-        <Row label={`Same lifestyle at ${target} (with ${profile.inflation}% inflation)`} value={`${formatShort(plan.monthlyExpenseAtRetirement)}/mo`} />
+        <Row
+          label={`Same lifestyle at ${target} (with ${profile.inflation}% inflation)`}
+          value={`${money(plan.monthlyExpenseAtRetirement)}/mo`}
+        />
         <Row label="Years until retirement" value={formatYears(plan.yearsToRetire)} />
         <Row label="Money must last" value={`${plan.retirementYears} yrs (till ${profile.planTillAge})`} />
-        <Text style={[st.small, { marginTop: 8 }]}>
-          Estimates only, not financial advice. Real returns and inflation will vary.
-        </Text>
+        <Text style={[st.small, { marginTop: 8 }]}>Estimates only, not financial advice. Real returns and inflation will vary.</Text>
       </Card>
     </View>
   );
 }
 
-function Scenario({ letter, title, sub, s, target, highlight }) {
+function Scenario({ letter, title, sub, s, target, highlight, value }) {
   const reach = s.goalAge === null ? 'Not before plan-till age' : `Retire at ${s.goalAge.toFixed(1)}`;
   const diff = s.goalAge === null ? null : s.goalAge - target;
   const color = s.goalAge === null ? C.bad : diff <= 0.09 ? C.good : diff > 5 ? C.bad : C.warn;
@@ -154,7 +219,9 @@ function Scenario({ letter, title, sub, s, target, highlight }) {
       <View style={{ flex: 1 }}>
         <Text style={st.scnTitle}>{title}</Text>
         <Text style={st.small}>{sub}</Text>
-        <Text style={st.small}>Value at {target}: {formatShort(s.value)}</Text>
+        <Text style={st.small}>
+          Value at {target}: {value}
+        </Text>
       </View>
       <Text style={[st.scnAge, { color }]}>{reach}</Text>
     </View>
@@ -162,21 +229,30 @@ function Scenario({ letter, title, sub, s, target, highlight }) {
 }
 
 const st = StyleSheet.create({
-  scn: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, marginBottom: 8 },
-  scnLetter: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.primary, color: '#fff', textAlign: 'center', lineHeight: 26, fontWeight: '800', overflow: 'hidden' },
-  scnTitle: { fontSize: 15, fontWeight: '800', color: C.text },
-  scnAge: { fontSize: 14, fontWeight: '800', maxWidth: 110, textAlign: 'right' },
   heroSmall: { color: '#fff', opacity: 0.9, fontSize: 15, fontWeight: '600' },
   heroBig: { color: '#fff', fontSize: 44, fontWeight: '900', marginVertical: 2 },
   heroSub: { color: '#fff', fontSize: 16, fontWeight: '700' },
   heroNote: { color: '#fff', opacity: 0.85, fontSize: 12, marginTop: 10 },
+  tmRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 6, marginBottom: 12 },
+  tmLabel: { fontSize: 14, color: C.text, fontWeight: '600' },
   h: { fontSize: 16, fontWeight: '800', color: C.text, marginBottom: 8 },
+  body: { fontSize: 15, color: C.text, marginTop: 4 },
   big: { fontSize: 32, fontWeight: '900', color: C.text },
   small: { fontSize: 13, color: C.sub, marginTop: 6 },
+  streak: { fontSize: 13, fontWeight: '800', color: C.warn, marginBottom: 8 },
   quote: { fontSize: 14, color: C.primary, fontStyle: 'italic', marginTop: 14, marginBottom: 4 },
-  optRow: { flexDirection: 'row', alignItems: 'center' },
-  opt: { flex: 1, backgroundColor: '#F0F5FF', borderRadius: 14, padding: 12 },
-  optLabel: { fontSize: 12, color: C.sub, fontWeight: '600' },
-  optValue: { fontSize: 22, fontWeight: '900', color: C.primary, marginTop: 4 },
-  or: { marginHorizontal: 10, color: C.sub, fontWeight: '700' },
+  scn: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, marginBottom: 8 },
+  scnLetter: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: C.primary,
+    color: '#fff',
+    textAlign: 'center',
+    lineHeight: 26,
+    fontWeight: '800',
+    overflow: 'hidden',
+  },
+  scnTitle: { fontSize: 15, fontWeight: '800', color: C.text },
+  scnAge: { fontSize: 14, fontWeight: '800', maxWidth: 110, textAlign: 'right' },
 });

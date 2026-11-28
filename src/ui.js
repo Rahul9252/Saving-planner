@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
+import { View, Text, TextInput, Pressable, StyleSheet, Platform as RNPlatform, Modal } from 'react-native';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 
 export const C = {
   bg: '#F4F6FB',
@@ -137,3 +138,86 @@ const s = StyleSheet.create({
   rowLabel: { fontSize: 15, color: C.sub, flex: 1, paddingRight: 8 },
   rowValue: { fontSize: 15, color: C.text, fontWeight: '600' },
 });
+
+// ─── Date picker field (stores DD-MM-YYYY text) ───────────────────────────────
+
+const pad = (n) => String(n).padStart(2, '0');
+const toText = (d) => `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
+const fromText = (t) => {
+  const m = String(t || '').match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  return m ? new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])) : null;
+};
+
+export function DateField({ label, value, onChange, placeholder = 'Tap to pick a date', minimumDate, maximumDate, hint, fallback }) {
+  const [open, setOpen] = React.useState(false);
+  const [temp, setTemp] = React.useState(null);
+  const current = fromText(value) || fallback || new Date();
+
+  const show = () => {
+    if (RNPlatform.OS === 'android') {
+      DateTimePickerAndroid.open({
+        value: current,
+        mode: 'date',
+        minimumDate,
+        maximumDate,
+        onChange: (e, d) => {
+          if (e.type === 'set' && d) onChange(toText(d));
+        },
+      });
+    } else {
+      setTemp(current);
+      setOpen(true);
+    }
+  };
+
+  return (
+    <View style={{ marginBottom: 14 }}>
+      {label ? <Text style={s.label}>{label}</Text> : null}
+      <Pressable onPress={show} style={[s.inputRow, { paddingVertical: 12 }]}>
+        <Text style={{ fontSize: 17, color: value ? C.text : '#9AA3B8', flex: 1 }}>{value || placeholder}</Text>
+        <Text style={{ fontSize: 16 }}>📅</Text>
+      </Pressable>
+      {hint ? <Text style={s.hint}>{hint}</Text> : null}
+      {RNPlatform.OS === 'ios' ? (
+        <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
+          <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.3)' }}>
+            <View style={{ backgroundColor: '#fff', borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 16, paddingBottom: 34 }}>
+              <DateTimePicker
+                value={temp || current}
+                mode="date"
+                display="spinner"
+                minimumDate={minimumDate}
+                maximumDate={maximumDate}
+                onChange={(e, d) => d && setTemp(d)}
+                themeVariant="light"
+              />
+              <Button
+                title="Done"
+                onPress={() => {
+                  onChange(toText(temp || current));
+                  setOpen(false);
+                }}
+              />
+              <Button title="Cancel" variant="outline" onPress={() => setOpen(false)} />
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+    </View>
+  );
+}
+
+/** Small collapsible section ("Advanced"). */
+export function Collapsible({ title, children, initiallyOpen = false }) {
+  const [open, setOpen] = React.useState(initiallyOpen);
+  return (
+    <View style={{ marginBottom: 8 }}>
+      <Pressable onPress={() => setOpen(!open)} style={{ paddingVertical: 8 }}>
+        <Text style={{ color: C.primary, fontWeight: '700', fontSize: 14 }}>
+          {open ? '▾' : '▸'} {title}
+        </Text>
+      </Pressable>
+      {open ? children : null}
+    </View>
+  );
+}

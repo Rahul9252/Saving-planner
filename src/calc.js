@@ -145,8 +145,16 @@ export function monthlyRecurringTotal(recurring = [], profile, now = new Date())
  * every month while active; `extra` (monthly) goes into MF. Calls check(t, total) at each month
  * t = 0..maxMonths; stops when it returns true. Returns { t, total } at stop or end.
  */
-function simulate(profile, balances, recurring, extra, maxMonths, now, check) {
+function simulate(profile, balances, recurring, extra, maxMonths, now, check, events = []) {
   const dob = parseDob(profile.dob);
+  // One-time events → month index (1 = within the next month)
+  const evByMonth = {};
+  (events || []).forEach((ev) => {
+    const d = parseDate(ev.date);
+    if (!d || d <= now) return;
+    const m = Math.max(1, Math.ceil((d - now) / (YEAR_MS / 12)));
+    (evByMonth[m] = evByMonth[m] || []).push(ev);
+  });
   const bal = {};
   const rates = {};
   BUCKETS.forEach((b) => {
@@ -163,28 +171,101 @@ function simulate(profile, balances, recurring, extra, maxMonths, now, check) {
       if (activeOn(it, when, dob)) bal[it.bucket] = (bal[it.bucket] || 0) + recurringAmountOn(it, when);
     });
     if (extra) bal.mf += extra;
+    (evByMonth[t + 1] || []).forEach((ev) => {
+      const amt = Number(ev.amount) || 0;
+      if (ev.type === 'in') bal.mf += amt;
+      else {
+        // Money taken out: from MF first, then FD, PF, NPS
+        let left = amt;
+        ['mf', 'fd', 'pf', 'nps'].forEach((k) => {
+          const take = Math.min(left, Math.max(0, bal[k]));
+          bal[k] -= take;
+          left -= take;
+        });
+      }
+    });
   }
   return { t: maxMonths, total: total() };
 }
 
-/** Earliest age at which the money covers the corpus needed if you retired then (null = not before plan-till age). */
-function goalAge(profile, balances, recurring, extra, age, now) {
+/**
+ * Corpus needed if you retire `yearsFromNow` years from now, after subtracting income you'll get
+ * in retirement (pension, rent…). income: [{ monthly, inflationLinked, startAge }]
+ */
+export function corpusNeedAt(profile, yearsFromNow, age, income = []) {
   const i = pct(profile.inflation);
   const rPost = pct(profile.postReturn ?? 7);
   const planTill = Number(profile.planTillAge);
+  const retireAt = age + yearsFromNow;
+  const yearsLeft = planTill - retireAt;
+  if (yearsLeft <= 0) return 0;
+  const E = Number(profile.monthlyExpense) * 12 * Math.pow(1 + i, yearsFromNow);
+  let need = corpusNeeded(E, yearsLeft, rPost, i);
+  if (income && income.length) {
+    let pv = 0;
+    for (let y = 0; y < Math.floor(yearsLeft); y++) {
+      const ageY = retireAt + y;
+      const expenseY = E * Math.pow(1 + i, y);
+      let incY = 0;
+      income.forEach((inc) => {
+        const start = inc.startAge ? Number(inc.startAge) : 0;
+        if (ageY + 1e-9 < start) return;
+        const base = (Number(inc.monthly) || 0) * 12;
+        incY += inc.inflationLinked ? base * Math.pow(1 + i, yearsFromNow + y) : base;
+      });
+      pv += Math.min(incY, expenseY) / Math.pow(1 + rPost, y);
+    }
+    need = Math.max(0, need - pv);
+  }
+  return need;
+}
+
+/** Earliest age at which the money covers the corpus needed if you retired then (null = not before plan-till age). */
+function goalAge(profile, balances, recurring, extra, age, now, events, income) {
+  const planTill = Number(profile.planTillAge);
   const maxMonths = Math.max(0, Math.floor((planTill - age - 1) * 12));
   let hit = null;
-  simulate(profile, balances, recurring, extra, maxMonths, now, (t, have) => {
-    const yearsLeft = planTill - (age + t / 12);
-    if (yearsLeft < 1) return true;
-    const need = corpusNeeded(Number(profile.monthlyExpense) * 12 * Math.pow(1 + i, t / 12), yearsLeft, rPost, i);
-    if (have >= need) {
-      hit = age + t / 12;
-      return true;
-    }
-    return false;
-  });
+  simulate(
+    profile,
+    balances,
+    recurring,
+    extra,
+    maxMonths,
+    now,
+    (t, have) => {
+      if (planTill - (age + t / 12) < 1) return true;
+      if (have >= corpusNeedAt(profile, t / 12, age, income)) {
+        hit = age + t / 12;
+        return true;
+      }
+      return false;
+    },
+    events
+  );
   return hit;
+}
+
+/** Yearly values for the growth chart: scenarios A/B/C and the corpus needed if you retired that year. */
+function chartSeries(profile, balances, active, sip, age, now, events, income, endAge) {
+  const years = Math.max(1, Math.ceil(endAge - age));
+  const pick = (rec, extra) => {
+    const out = [];
+    simulate(profile, balances, rec, extra, years * 12, now, (t, have) => {
+      if (t % 12 === 0) out.push(have);
+      return false;
+    }, events);
+    return out;
+  };
+  const A = pick([], 0);
+  const B = pick(active, 0);
+  const C = pick(active, sip);
+  return A.map((_, k) => ({
+    age: age + k,
+    A: A[k],
+    B: B[k],
+    C: C[k],
+    need: corpusNeedAt(profile, k, age, income),
+  }));
 }
 
 /**
@@ -193,7 +274,9 @@ function goalAge(profile, balances, recurring, extra, age, now) {
  *  C = B + suggested extra monthly SIP that closes the gap by the target age.
  * entries: [{ date, amount, bucket, auto? }]  (auto = confirmed recurring credit)
  */
-export function computePlan(profile, balances, entries = [], now = new Date(), recurring = []) {
+export function computePlan(profile, balances, entries = [], now = new Date(), recurring = [], extras = {}) {
+  const events = extras.events || [];
+  const income = extras.income || [];
   const dob = parseDob(profile.dob);
   const age = dob ? ageFromDob(dob, now) : 0;
   const r = pct(profile.expectedReturn);
@@ -207,11 +290,12 @@ export function computePlan(profile, balances, entries = [], now = new Date(), r
   const retirementYears = Math.max(0, planTill - retireAge);
 
   const monthlyExpenseAtRetirement = Number(profile.monthlyExpense) * Math.pow(1 + i, yearsToRetire);
-  const corpus = corpusNeeded(monthlyExpenseAtRetirement * 12, retirementYears, rPost, i);
+  const corpus = corpusNeedAt(profile, yearsToRetire, age, income);
+  const corpusWithoutIncome = corpusNeeded(monthlyExpenseAtRetirement * 12, retirementYears, rPost, i);
 
   const active = (recurring || []).filter((it) => !it.paused);
-  const valueA = simulate(profile, balances, [], 0, months, now).total;
-  const valueB = simulate(profile, balances, active, 0, months, now).total;
+  const valueA = simulate(profile, balances, [], 0, months, now, null, events).total;
+  const valueB = simulate(profile, balances, active, 0, months, now, null, events).total;
   const gap = Math.max(0, corpus - valueB);
 
   // Extra needed on top of recurring items
@@ -221,9 +305,12 @@ export function computePlan(profile, balances, entries = [], now = new Date(), r
   if (gap > 0 && months > 0) sip = rm === 0 ? gap / months : (gap * rm) / (Math.pow(1 + rm, months) - 1);
   else if (gap > 0) sip = gap;
 
-  const goalA = goalAge(profile, balances, [], 0, age, now);
-  const goalB = goalAge(profile, balances, active, 0, age, now);
-  const goalC = gap > 0 ? goalAge(profile, balances, active, sip, age, now) : goalB;
+  const goalA = goalAge(profile, balances, [], 0, age, now, events, income);
+  const goalB = goalAge(profile, balances, active, 0, age, now, events, income);
+  const goalC = gap > 0 ? goalAge(profile, balances, active, sip, age, now, events, income) : goalB;
+
+  const chartEnd = Math.min(planTill - 1, Math.max(retireAge, goalB || retireAge, goalA && goalA < planTill ? Math.min(goalA, retireAge + 10) : retireAge) + 1);
+  const chart = extras.withChart ? chartSeries(profile, balances, active, sip, age, now, events, income, chartEnd) : [];
 
   // Daily target = extra SIP spread over this month; only manual (non-auto) entries count against it
   const manual = entries.filter((e) => !e.auto);
@@ -246,6 +333,9 @@ export function computePlan(profile, balances, entries = [], now = new Date(), r
     retirementYears,
     monthlyExpenseAtRetirement,
     corpus,
+    corpusWithoutIncome,
+    incomeSaves: Math.max(0, corpusWithoutIncome - corpus),
+    chart,
     projected: valueB,
     gap,
     lumpSum,
@@ -290,4 +380,82 @@ export function validateProfile(p) {
   if (!(n(p.planTillAge) > n(p.retireAge))) return '"Plan till age" must be more than retirement age.';
   if (n(p.planTillAge) > 110) return '"Plan till age" should be 110 or less.';
   return null;
+}
+
+// ─── Other goals (education, marriage, house…) ────────────────────────────────
+// goal: { id, name, target (today's money), date 'DD-MM-YYYY', saved, monthly, inflate (bool), growth (%) }
+export function goalPlan(goal, profile, now = new Date()) {
+  const date = parseDate(goal.date);
+  const years = date ? Math.max(0, (date - now) / YEAR_MS) : 0;
+  const months = Math.max(0, Math.round(years * 12));
+  const i = pct(profile.inflation);
+  const r = goal.growth !== undefined && goal.growth !== '' ? pct(goal.growth) : pct(profile.expectedReturn);
+  const rm = monthlyRate(r);
+  const futureCost = (Number(goal.target) || 0) * (goal.inflate === false ? 1 : Math.pow(1 + i, years));
+  const savedFV = (Number(goal.saved) || 0) * Math.pow(1 + r, years);
+  const monthly = Number(goal.monthly) || 0;
+  const sipFV = months > 0 ? (rm === 0 ? monthly * months : monthly * ((Math.pow(1 + rm, months) - 1) / rm)) : 0;
+  const projected = savedFV + sipFV;
+  const shortfall = Math.max(0, futureCost - projected);
+  let requiredExtra = 0;
+  if (shortfall > 0) requiredExtra = months > 0 ? (rm === 0 ? shortfall / months : (shortfall * rm) / (Math.pow(1 + rm, months) - 1)) : shortfall;
+  return {
+    years,
+    months,
+    futureCost,
+    projected,
+    shortfall,
+    requiredExtra, // on top of what you already put in monthly
+    onTrack: shortfall <= 0,
+    progress: futureCost > 0 ? Math.min(1, projected / futureCost) : 1,
+  };
+}
+
+// ─── Monthly snapshots, streak and summary ────────────────────────────────────
+export const monthKey = (d = new Date()) => dateKey(d).slice(0, 7);
+
+function prevMonthKey(key, n = 1) {
+  const [y, m] = key.split('-').map(Number);
+  return monthKey(new Date(y, m - 1 - n, 1));
+}
+
+/** Months in a row (ending last month, plus this month if already met) where extra invested ≥ that month's target. */
+export function monthStreak(entries = [], snapshots = {}, now = new Date()) {
+  const manualByMonth = {};
+  entries.filter((e) => !e.auto).forEach((e) => {
+    const k = e.date.slice(0, 7);
+    manualByMonth[k] = (manualByMonth[k] || 0) + Number(e.amount);
+  });
+  const met = (k) => {
+    const snap = snapshots[k];
+    if (!snap) return false;
+    return (manualByMonth[k] || 0) >= (snap.target || 0) * 0.999;
+  };
+  const cur = monthKey(now);
+  let streak = 0;
+  for (let n = 1; n < 120; n++) {
+    const k = prevMonthKey(cur, n);
+    if (!snapshots[k]) break;
+    if (!met(k)) break;
+    streak++;
+  }
+  if (snapshots[cur] && snapshots[cur].target > 0 && met(cur)) streak++;
+  return streak;
+}
+
+/** Last month's summary: total invested (auto + extra) and how many months closer the goal moved. */
+export function lastMonthSummary(entries = [], snapshots = {}, currentGoalAge, now = new Date()) {
+  const last = prevMonthKey(monthKey(now));
+  const invested = entries.filter((e) => e.date.startsWith(last)).reduce((s, e) => s + Number(e.amount), 0);
+  const snap = snapshots[last];
+  let monthsCloser = null;
+  if (snap && snap.goalAge != null && currentGoalAge != null) {
+    monthsCloser = Math.round((snap.goalAge - currentGoalAge) * 12);
+  }
+  return { month: last, invested, monthsCloser };
+}
+
+/** Convert a future amount to today's money. */
+export function toTodaysMoney(value, yearsFromNow, inflationPct) {
+  return value / Math.pow(1 + pct(inflationPct), Math.max(0, yearsFromNow));
 }

@@ -123,3 +123,50 @@ export function AdBanner({ position = 'top', testMode = false }) {
     </View>
   );
 }
+
+// ─── Rewarded ad (unlocks the growth chart for 24 hours) ─────────────────────
+// Put your AdMob *Rewarded* ad unit IDs here. While empty, real users get the chart for free.
+const REWARDED_IDS = {
+  android: '',
+  ios: '',
+};
+
+/** True if a rewarded ad can be shown (real ID set, or test mode / dev). */
+export function rewardedAvailable(testMode) {
+  if (!Ads) return false;
+  const real = Platform.OS === 'ios' ? REWARDED_IDS.ios : REWARDED_IDS.android;
+  return !!(real || testMode || __DEV__);
+}
+
+/** Loads and shows a rewarded ad. Resolves 'earned' | 'closed' | 'unavailable'. */
+export async function showRewarded(testMode) {
+  if (!rewardedAvailable(testMode)) return 'unavailable';
+  const ok = await initAds();
+  if (!ok) return 'unavailable';
+  const real = Platform.OS === 'ios' ? REWARDED_IDS.ios : REWARDED_IDS.android;
+  const id = __DEV__ || testMode || !real ? Ads.TestIds.REWARDED : real;
+  const ad = Ads.RewardedAd.createForAdRequest(id);
+  return new Promise((resolve) => {
+    let earned = false;
+    let done = false;
+    const subs = [];
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      subs.forEach((u) => u && u());
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish('unavailable'), 20000);
+    subs.push(ad.addAdEventListener(Ads.RewardedAdEventType.LOADED, () => {
+      clearTimeout(timer);
+      ad.show().catch(() => finish('unavailable'));
+    }));
+    subs.push(ad.addAdEventListener(Ads.RewardedAdEventType.EARNED_REWARD, () => {
+      earned = true;
+    }));
+    subs.push(ad.addAdEventListener(Ads.AdEventType.CLOSED, () => finish(earned ? 'earned' : 'closed')));
+    subs.push(ad.addAdEventListener(Ads.AdEventType.ERROR, () => finish('unavailable')));
+    ad.load();
+  });
+}

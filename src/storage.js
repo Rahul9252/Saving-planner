@@ -18,23 +18,47 @@ export const DEFAULT_STATE = {
   balances: { pf: '', nps: '', mf: '', fd: '' },
   entries: [], // { id, date: 'YYYY-MM-DD', amount, bucket, auto? }
   recurring: [], // monthly auto-investments (see calc.js)
-  settings: { morningOn: true, eveningOn: true, morningHour: 7, eveningHour: 21, adTestMode: false },
+  events: [], // one-time future money in/out: { id, type: 'in'|'out', label, amount, date }
+  income: [], // income after retirement: { id, label, monthly, inflationLinked, startAge }
+  goals: [], // other goals: { id, name, target, date, saved, monthly, inflate }
+  snapshots: {}, // 'YYYY-MM' -> { target, goalAge } (for streak + monthly summary)
+  settings: {
+    morningOn: true, // weekly nudge
+    weeklyDay: 0, // 0 = Sunday
+    morningHour: 7,
+    creditRemindersOn: true,
+    eveningOn: false,
+    eveningHour: 21,
+    adTestMode: false,
+    todaysMoney: false,
+    appLock: false,
+    chartUnlockedUntil: 0,
+  },
 };
+
+/** Fill in any missing fields (older saves, restored backups) with defaults. */
+export function normalizeState(s) {
+  if (!s) return DEFAULT_STATE;
+  return {
+    ...DEFAULT_STATE,
+    ...s,
+    profile: { ...DEFAULT_STATE.profile, ...s.profile, rates: { ...DEFAULT_STATE.profile.rates, ...(s.profile && s.profile.rates) } },
+    balances: { ...DEFAULT_STATE.balances, ...s.balances },
+    settings: { ...DEFAULT_STATE.settings, ...s.settings },
+    entries: s.entries || [],
+    recurring: s.recurring || [],
+    events: s.events || [],
+    income: s.income || [],
+    goals: s.goals || [],
+    snapshots: s.snapshots || {},
+  };
+}
 
 export async function loadState() {
   try {
     const raw = await Storage.getItem(KEY);
     if (!raw) return DEFAULT_STATE;
-    const s = JSON.parse(raw);
-    return {
-      ...DEFAULT_STATE,
-      ...s,
-      profile: { ...DEFAULT_STATE.profile, ...s.profile, rates: { ...DEFAULT_STATE.profile.rates, ...s.profile?.rates } },
-      balances: { ...DEFAULT_STATE.balances, ...s.balances },
-      settings: { ...DEFAULT_STATE.settings, ...s.settings },
-      entries: s.entries || [],
-      recurring: s.recurring || [],
-    };
+    return normalizeState(JSON.parse(raw));
   } catch {
     return DEFAULT_STATE;
   }
@@ -50,4 +74,13 @@ export async function saveState(state) {
 
 export async function resetState() {
   await Storage.removeItem(KEY);
+}
+
+/** Basic check that an imported backup looks like RetireReady data. */
+export function isValidBackup(obj) {
+  return !!(obj && typeof obj === 'object' && obj.app === 'RetireReady' && obj.data && obj.data.profile && obj.data.balances);
+}
+
+export function makeBackup(state) {
+  return JSON.stringify({ app: 'RetireReady', version: 1, exportedAt: new Date().toISOString(), data: state }, null, 2);
 }

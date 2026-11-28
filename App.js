@@ -7,19 +7,24 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { C, Card, Title, Button } from './src/ui';
-import { loadState, saveState, resetState, DEFAULT_STATE } from './src/storage';
-import { computePlan, validateProfile, dateKey, pendingCredits } from './src/calc';
+import { loadState, saveState, resetState, DEFAULT_STATE, normalizeState } from './src/storage';
+import { computePlan, validateProfile, dateKey, pendingCredits, monthKey, monthStreak, lastMonthSummary, goalPlan } from './src/calc';
 import { rescheduleAll, ensurePermission } from './src/notifications';
 import ProfileForm from './src/screens/ProfileForm';
 import InvestmentsForm from './src/screens/InvestmentsForm';
 import Home from './src/screens/Home';
 import Log from './src/screens/Log';
 import Settings from './src/screens/Settings';
-import { AdBanner } from './src/ads';
+import { AdBanner, showRewarded, rewardedAvailable } from './src/ads';
+import Goals from './src/screens/Goals';
+import { FutureEvents, RetirementIncome } from './src/screens/PlanExtras';
+import { formatShort } from './src/format';
+import * as LocalAuthentication from 'expo-local-authentication';
 import Recurring, { PendingCredits } from './src/screens/Recurring';
 
 const TABS = [
   { key: 'home', label: 'Home', icon: '🏠' },
+  { key: 'goals', label: 'Goals', icon: '🎯' },
   { key: 'invest', label: 'Invest', icon: '💼' },
   { key: 'log', label: 'Log', icon: '✍️' },
   { key: 'settings', label: 'Settings', icon: '⚙️' },
@@ -39,12 +44,15 @@ function Main() {
   const [step, setStep] = useState(1); // onboarding step
   const [tick, setTick] = useState(0); // bumps when the app comes back to foreground (new day etc.)
   const [investDraft, setInvestDraft] = useState(null);
+  const [locked, setLocked] = useState(false);
+  const bgAt = useRef(0);
   const scrollRef = useRef(null);
 
   // Load saved data
   useEffect(() => {
     loadState().then((s) => {
       setState(s);
+      if (s.settings.appLock) setLocked(true);
       setInvestDraft({ balances: s.balances, rates: s.profile.rates });
     });
   }, []);
@@ -52,7 +60,13 @@ function Main() {
   // Recalculate + refresh the next week of notifications whenever the app is opened
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') setTick((t) => t + 1);
+      if (st === 'active') {
+        setTick((t) => t + 1);
+        // Re-lock if the app was in the background for more than 30 seconds
+        if (bgAt.current && Date.now() - bgAt.current > 30000) setLocked((l) => l || 'check');
+      } else if (st === 'background') {
+        bgAt.current = Date.now();
+      }
     });
     return () => sub.remove();
   }, []);
@@ -67,7 +81,11 @@ function Main() {
   const plan = useMemo(
     () =>
       state && state.onboarded
-        ? computePlan(state.profile, state.balances, state.entries, new Date(), state.recurring)
+        ? computePlan(state.profile, state.balances, state.entries, new Date(), state.recurring, {
+            events: state.events,
+            income: state.income,
+            withChart: true,
+          })
         : null,
     [state, tick]
   );
@@ -75,6 +93,23 @@ function Main() {
   const pending = useMemo(
     () => (state && state.onboarded ? pendingCredits(state.recurring, state.profile, new Date()) : []),
     [state, tick]
+  );
+
+  // Record this month's target + retirement age once per month (for streak and monthly summary)
+  const thisMonth = monthKey();
+  useEffect(() => {
+    if (!state || !plan || state.snapshots[thisMonth]) return;
+    setState((s) => ({ ...s, snapshots: { ...s.snapshots, [thisMonth]: { target: plan.sip, goalAge: plan.goalAge } } }));
+  }, [plan, thisMonth]);
+
+  const streak = useMemo(() => (state ? monthStreak(state.entries, state.snapshots) : 0), [state]);
+  const summary = useMemo(
+    () => (state && plan ? lastMonthSummary(state.entries, state.snapshots, plan.goalAge) : null),
+    [state, plan]
+  );
+  const goalsExtra = useMemo(
+    () => (state ? state.goals.reduce((sum, g) => sum + goalPlan(g, state.profile).requiredExtra, 0) : 0),
+    [state]
   );
 
   // Keep the Invest tab's editable balances in sync when balances change elsewhere (logging, confirmations)
@@ -91,7 +126,39 @@ function Main() {
     );
   }
 
+  if (locked && state.settings.appLock) {
+    return <LockScreen onUnlock={() => setLocked(false)} />;
+  }
+
   const update = (patch) => setState((s) => ({ ...s, ...patch }));
+
+  // Generic add/edit/delete for list-type data (events, income, goals)
+  const saveIn = (key) => (item) =>
+    setState((s) => {
+      const exists = s[key].some((x) => x.id === item.id);
+      return { ...s, [key]: exists ? s[key].map((x) => (x.id === item.id ? item : x)) : [...s[key], item] };
+    });
+  const deleteIn = (key) => (id) => setState((s) => ({ ...s, [key]: s[key].filter((x) => x.id !== id) }));
+
+  const testMode = !!state.settings.adTestMode;
+  const chartUnlocked = !rewardedAvailable(testMode) || (state.settings.chartUnlockedUntil || 0) > Date.now();
+  const unlockChart = async () => {
+    const res = await showRewarded(testMode);
+    const unlock = () =>
+      setState((s) => ({ ...s, settings: { ...s.settings, chartUnlockedUntil: Date.now() + 24 * 3600 * 1000 } }));
+    if (res === 'earned') unlock();
+    else if (res === 'unavailable') {
+      unlock();
+      Alert.alert('Unlocked 🎉', 'No ad was available right now, so the chart is unlocked for free for 24 hours.');
+    } else Alert.alert('Almost!', 'Watch the ad to the end to unlock the chart.');
+  };
+
+  const restore = (data) => {
+    const s = normalizeState(data);
+    setState(s);
+    setInvestDraft({ balances: s.balances, rates: s.profile.rates });
+    Alert.alert('Restored ✅', 'Your backup has been restored.');
+  };
   const goTab = (t) => {
     setTab(t);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -219,7 +286,18 @@ function Main() {
         {tab === 'home' && (
           <>
             <PendingCredits pending={pending} onConfirm={confirmCredit} onSkip={skipCredit} onConfirmAll={confirmAll} />
-            <Home plan={plan} profile={state.profile} onLog={() => goTab('log')} />
+            <Home
+              plan={plan}
+              profile={state.profile}
+              settings={state.settings}
+              streak={streak}
+              summary={summary}
+              goalsExtra={goalsExtra}
+              onLog={() => goTab('log')}
+              onToggleTodaysMoney={(v) => update({ settings: { ...state.settings, todaysMoney: v } })}
+              chartUnlocked={chartUnlocked}
+              onUnlockChart={unlockChart}
+            />
           </>
         )}
         {tab === 'invest' && (
@@ -235,7 +313,27 @@ function Main() {
           </Card>
         )}
         {tab === 'invest' && (
-          <Recurring items={state.recurring} profile={state.profile} onSave={saveRecurring} onDelete={deleteRecurring} />
+          <>
+            <Recurring items={state.recurring} profile={state.profile} onSave={saveRecurring} onDelete={deleteRecurring} />
+            <FutureEvents items={state.events} onSave={saveIn('events')} onDelete={deleteIn('events')} />
+            <RetirementIncome
+              items={state.income}
+              profile={state.profile}
+              incomeSaves={plan.incomeSaves}
+              onSave={saveIn('income')}
+              onDelete={deleteIn('income')}
+              formatMoney={formatShort}
+            />
+          </>
+        )}
+        {tab === 'goals' && (
+          <Goals
+            goals={state.goals}
+            profile={state.profile}
+            onSave={saveIn('goals')}
+            onDelete={deleteIn('goals')}
+            money={(v) => formatShort(v)}
+          />
         )}
         {tab === 'log' && (
           <Log
@@ -252,6 +350,7 @@ function Main() {
             onSaveProfile={(p) => update({ profile: { ...p, rates: state.profile.rates } })}
             onSaveSettings={(s) => update({ settings: s })}
             onReset={doReset}
+            onRestore={restore}
           />
         )}
       </Screen>
@@ -270,11 +369,29 @@ function Main() {
   );
 }
 
+function LockScreen({ onUnlock }) {
+  const unlock = async () => {
+    try {
+      const res = await LocalAuthentication.authenticateAsync({ promptMessage: 'Unlock RetireReady' });
+      if (res.success) onUnlock();
+    } catch {}
+  };
+  useEffect(() => {
+    unlock();
+  }, []);
+  return (
+    <View style={[st.fill, { justifyContent: 'center', alignItems: 'center', padding: 30 }]}>
+      <Text style={{ fontSize: 48 }}>🔒</Text>
+      <Text style={[st.brand, { marginBottom: 20 }]}>RetireReady</Text>
+      <Button title="Unlock" onPress={unlock} style={{ alignSelf: 'stretch' }} />
+    </View>
+  );
+}
+
 function Screen({ children, scrollRef, withTabs, adTestMode }) {
   return (
     <SafeAreaView edges={['top']} style={st.fill}>
       <StatusBar style="dark" />
-      {withTabs ? <AdBanner position="top" testMode={adTestMode} /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           ref={scrollRef}

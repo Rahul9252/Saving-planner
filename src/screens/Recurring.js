@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, Alert, StyleSheet } from 'react-native';
-import { Card, Field, Chip, Button, Label, C } from '../ui';
+import { Card, Field, Chip, Button, Label, C, DateField } from '../ui';
 import { BUCKETS, parseDate, dateKey } from '../calc';
 import { formatINR } from '../format';
 
@@ -126,13 +126,7 @@ export default function Recurring({ items, profile, onSave, onDelete }) {
             <Field label="Stops at age (e.g. quit job at 45)" value={form.endAge} onChangeText={num('endAge')} keyboardType="number-pad" suffix="years" />
           ) : null}
           {form.endType === 'date' ? (
-            <Field
-              label="Stops on (e.g. stop SIP)"
-              value={form.endDate}
-              onChangeText={(v) => set('endDate')(v.replace(/[^0-9\-/]/g, ''))}
-              keyboardType="numbers-and-punctuation"
-              placeholder="DD-MM-YYYY"
-            />
+            <DateField label="Stops on (e.g. stop SIP)" value={form.endDate} onChange={set('endDate')} minimumDate={new Date()} />
           ) : null}
           <Field
             label="Yearly increase (optional)"

@@ -2,7 +2,7 @@
   "expo": {
     "name": "RetireReady",
     "slug": "retirement-planner",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -44,6 +44,14 @@
         "expo-tracking-transparency",
         {
           "userTrackingPermission": "This lets us show ads that are more relevant to you. Your financial data never leaves your phone."
+        }
+      ],
+      "expo-sharing",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Use Face ID to unlock RetireReady."
         }
       ]
     ],

@@ -4,10 +4,14 @@ import { Card, Button, Chip, Label, C } from '../ui';
 import ProfileForm from './ProfileForm';
 import { validateProfile } from '../calc';
 import { getAdStatus } from '../ads';
+import { exportBackup, pickBackup } from '../backup';
+import * as LocalAuthentication from 'expo-local-authentication';
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 
-export default function Settings({ state, onSaveProfile, onSaveSettings, onReset }) {
+export default function Settings({ state, onSaveProfile, onSaveSettings, onReset, onRestore }) {
   const [draft, setDraft] = useState(state.profile);
   const [adStatus, setAdStatus] = useState(getAdStatus());
   const { settings } = state;
@@ -25,6 +29,38 @@ export default function Settings({ state, onSaveProfile, onSaveSettings, onReset
     Alert.alert('Saved ✅', 'Your plan has been recalculated.');
   };
 
+  const backup = async () => {
+    try {
+      await exportBackup(state);
+    } catch (e) {
+      Alert.alert('Backup failed', String(e?.message || e));
+    }
+  };
+
+  const restore = async () => {
+    try {
+      const data = await pickBackup();
+      if (!data) return;
+      Alert.alert('Restore this backup?', 'Your current data on this phone will be replaced.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Restore', style: 'destructive', onPress: () => onRestore(data) },
+      ]);
+    } catch (e) {
+      Alert.alert('Restore failed', String(e?.message || e));
+    }
+  };
+
+  const toggleLock = async (v) => {
+    if (!v) return onSaveSettings({ ...settings, appLock: false });
+    const hw = await LocalAuthentication.hasHardwareAsync();
+    const enrolled = hw && (await LocalAuthentication.isEnrolledAsync());
+    if (!enrolled) {
+      return Alert.alert('Not available', 'Set up Face ID, Touch ID, fingerprint or a phone passcode first.');
+    }
+    const res = await LocalAuthentication.authenticateAsync({ promptMessage: 'Turn on app lock' });
+    if (res.success) onSaveSettings({ ...settings, appLock: true });
+  };
+
   const reset = () =>
     Alert.alert('Reset everything?', 'This deletes your plan, investments and history from this phone.', [
       { text: 'Cancel', style: 'cancel' },
@@ -36,18 +72,32 @@ export default function Settings({ state, onSaveProfile, onSaveSettings, onReset
       <Card>
         <Text style={st.h}>Notifications</Text>
         <View style={st.switchRow}>
-          <Text style={st.switchLabel}>Morning target reminder</Text>
+          <Text style={st.switchLabel}>Weekly nudge (this month's target)</Text>
           <Switch value={settings.morningOn} onValueChange={(v) => onSaveSettings({ ...settings, morningOn: v })} />
         </View>
         {settings.morningOn ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-            {[6, 7, 8, 9].map((h) => (
-              <Chip key={h} label={hourLabel(h)} active={settings.morningHour === h} onPress={() => onSaveSettings({ ...settings, morningHour: h })} />
-            ))}
-          </View>
+          <>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              {DAYS.map((d, i) => (
+                <Chip key={d} label={d} active={(settings.weeklyDay ?? 0) === i} onPress={() => onSaveSettings({ ...settings, weeklyDay: i })} />
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              {[6, 7, 8, 9, 10].map((h) => (
+                <Chip key={h} label={hourLabel(h)} active={settings.morningHour === h} onPress={() => onSaveSettings({ ...settings, morningHour: h })} />
+              ))}
+            </View>
+          </>
         ) : null}
         <View style={st.switchRow}>
-          <Text style={st.switchLabel}>Evening "log it" reminder</Text>
+          <Text style={st.switchLabel}>Remind me when PF / NPS / SIP is due</Text>
+          <Switch
+            value={settings.creditRemindersOn !== false}
+            onValueChange={(v) => onSaveSettings({ ...settings, creditRemindersOn: v })}
+          />
+        </View>
+        <View style={st.switchRow}>
+          <Text style={st.switchLabel}>Daily evening "log it" reminder</Text>
           <Switch value={settings.eveningOn} onValueChange={(v) => onSaveSettings({ ...settings, eveningOn: v })} />
         </View>
         {settings.eveningOn ? (
@@ -57,7 +107,26 @@ export default function Settings({ state, onSaveProfile, onSaveSettings, onReset
             ))}
           </View>
         ) : null}
-        <Label style={{ marginTop: 6 }}>Times follow your phone's local time zone.</Label>
+        <Label style={{ marginTop: 6 }}>Times follow your phone's local time zone. Due-date reminders come at the weekly nudge time.</Label>
+      </Card>
+
+      <Card>
+        <Text style={st.h}>Security</Text>
+        <View style={st.switchRow}>
+          <Text style={st.switchLabel}>App lock (Face ID / fingerprint)</Text>
+          <Switch value={!!settings.appLock} onValueChange={toggleLock} />
+        </View>
+        <Label>Asks to unlock every time you open the app.</Label>
+      </Card>
+
+      <Card>
+        <Text style={st.h}>Backup</Text>
+        <Text style={{ fontSize: 13, color: C.sub, marginBottom: 6 }}>
+          Your data is stored only on this phone. Save a backup to iCloud Drive, Google Drive or WhatsApp so you don't lose it
+          if you change or reset your phone.
+        </Text>
+        <Button title="⬆️ Back up now" onPress={backup} />
+        <Button title="⬇️ Restore from a backup" variant="outline" onPress={restore} />
       </Card>
 
       <Card>

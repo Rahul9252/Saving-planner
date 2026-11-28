@@ -29,9 +29,9 @@ export default function Log({ plan, entries, onAdd, onDelete }) {
       <Card>
         <Text style={st.h}>What extra did you invest today?</Text>
         <Text style={st.small}>
-          {plan.remainingToday > 0
-            ? `${formatINR(plan.remainingToday)} left to hit today's target.`
-            : "Today's target is done. Anything extra brings your goal closer!"}
+          {plan.remainingThisMonth > 0
+            ? `${formatINR(plan.remainingThisMonth)} left to hit this month's extra target.`
+            : "This month's target is done. Anything extra brings your goal closer!"}
           {'\n'}PF, NPS and SIPs set up as auto-investments are added automatically. No need to log them here.
         </Text>
         <View style={{ height: 12 }} />
