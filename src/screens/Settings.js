@@ -11,8 +11,7 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 
-export default function Settings({ state, onSaveProfile, onSaveSettings, onReset, onRestore }) {
-  const [draft, setDraft] = useState(state.profile);
+export default function Settings({ state, draft, setDraft, onSaveProfile, onSaveSettings, onReset, onRestore }) {
   const [adStatus, setAdStatus] = useState(getAdStatus());
   const { settings } = state;
 
@@ -22,12 +21,7 @@ export default function Settings({ state, onSaveProfile, onSaveSettings, onReset
     return () => clearInterval(t);
   }, []);
 
-  const save = () => {
-    const err = validateProfile(draft);
-    if (err) return Alert.alert('Check your inputs', err);
-    onSaveProfile(draft);
-    Alert.alert('Saved ✅', 'Your plan has been recalculated.');
-  };
+  const save = () => onSaveProfile();
 
   const backup = async () => {
     try {

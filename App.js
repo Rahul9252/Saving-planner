@@ -50,6 +50,8 @@ function Main() {
   const [logGoal, setLogGoal] = useState(null); // goal pre-selected when opening Log from a goal
   const [marketPull, setMarketPull] = useState(0); // pull-to-refresh counter for the Market tab
   const [marketRefreshing, setMarketRefreshing] = useState(false);
+  const [profileDraft, setProfileDraft] = useState(null); // unsaved edits on Settings → Your plan
+  const [calcAt, setCalcAt] = useState(Date.now()); // when the plan was last recalculated
   const bgAt = useRef(0);
   const scrollRef = useRef(null);
 
@@ -99,6 +101,22 @@ function Main() {
     () => (state && state.onboarded ? pendingCredits(state.recurring, state.profile, new Date()) : []),
     [state, tick]
   );
+
+  useEffect(() => {
+    if (plan) setCalcAt(Date.now());
+  }, [plan]);
+
+  // Unsaved edits on the Invest tab (balances / growth rates) and Settings (plan)
+  const same = (x, y) => String(x ?? '') === String(y ?? '');
+  const investDirty =
+    !!(state && investDraft) &&
+    (['pf', 'nps', 'mf', 'fd'].some((k) => !same(investDraft.balances[k], state.balances[k])) ||
+      ['pf', 'nps', 'mf', 'fd'].some((k) => !same(investDraft.rates[k], state.profile.rates[k])));
+  const profileDirty =
+    !!(state && profileDraft) &&
+    ['monthlyExpense', 'expectedReturn', 'inflation', 'postReturn', 'dob', 'retireAge', 'planTillAge'].some(
+      (k) => !same(profileDraft[k], state.profile[k])
+    );
 
   // Record this month's target + retirement age once per month (for streak and monthly summary)
   const thisMonth = monthKey();
@@ -182,10 +200,35 @@ function Main() {
     setInvestDraft({ balances: s.balances, rates: s.profile.rates });
     Alert.alert('Restored ✅', 'Your backup has been restored.');
   };
-  const goTab = (t) => {
+  const switchTab = (t) => {
     if (t !== 'log') setLogGoal(null);
     setTab(t);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+  const goTab = (t) => {
+    const leavingDirty = t !== tab && ((tab === 'invest' && investDirty) || (tab === 'settings' && profileDirty));
+    if (!leavingDirty) return switchTab(t);
+    Alert.alert('Save changes?', "You changed some numbers but didn't save them.", [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => {
+          if (tab === 'invest') discardInvestments();
+          else setProfileDraft(null);
+          switchTab(t);
+        },
+      },
+      {
+        text: 'Save',
+        onPress: () => {
+          if (tab === 'invest') {
+            saveInvestments(true);
+            switchTab(t);
+          } else if (saveProfile(true)) switchTab(t);
+        },
+      },
+    ]);
   };
 
   // ---------- Actions ----------
@@ -256,9 +299,31 @@ function Main() {
       return next;
     });
 
-  const saveInvestments = () => {
-    update({ balances: investDraft.balances, profile: { ...state.profile, rates: investDraft.rates } });
-    Alert.alert('Saved ✅', 'Your plan has been recalculated.');
+  const saveInvestments = (silent = false) => {
+    setState((s) => ({ ...s, balances: investDraft.balances, profile: { ...s.profile, rates: investDraft.rates } }));
+    if (!silent) Alert.alert('Saved ✅', 'Your plan has been recalculated.');
+  };
+  const discardInvestments = () => setInvestDraft({ balances: state.balances, rates: state.profile.rates });
+
+  const saveProfile = (silent = false) => {
+    if (!profileDraft) return true;
+    const err = validateProfile(profileDraft);
+    if (err) {
+      Alert.alert('Check your inputs', err);
+      return false;
+    }
+    setState((s) => ({ ...s, profile: { ...profileDraft, rates: s.profile.rates } }));
+    setProfileDraft(null);
+    if (!silent) Alert.alert('Saved ✅', 'Your plan has been recalculated.');
+    return true;
+  };
+
+  // Reload saved data and recalculate everything (plan, scenarios, what-if, goals, reminders)
+  const recalculate = async () => {
+    const saved = await loadState();
+    setState(saved);
+    setTick((t) => t + 1);
+    setCalcAt(Date.now());
   };
 
   const finishOnboarding = async () => {
@@ -354,6 +419,17 @@ function Main() {
               whatIf={whatIf}
               goals={state.goals}
               entries={state.entries}
+              calcAt={calcAt}
+              onRecalculate={recalculate}
+              unsaved={{ invest: investDirty, profile: profileDirty }}
+              onSaveUnsaved={() => {
+                if (investDirty) saveInvestments(true);
+                if (profileDirty) saveProfile(true);
+              }}
+              onDiscardUnsaved={() => {
+                if (investDirty) discardInvestments();
+                setProfileDraft(null);
+              }}
               onInvestGoal={(id) => {
                 setLogGoal(id);
                 goTab('log');
@@ -413,9 +489,10 @@ function Main() {
         )}
         {tab === 'settings' && (
           <Settings
-            key={state.profile.dob + state.profile.monthlyExpense}
             state={state}
-            onSaveProfile={(p) => update({ profile: { ...p, rates: state.profile.rates } })}
+            draft={profileDraft || state.profile}
+            setDraft={setProfileDraft}
+            onSaveProfile={() => saveProfile()}
             onSaveSettings={(s) => update({ settings: s })}
             onReset={doReset}
             onRestore={restore}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, Switch, StyleSheet } from 'react-native';
+import { View, Text, Switch, Pressable, StyleSheet } from 'react-native';
 import { Card, Button, ProgressBar, Row, C } from '../ui';
 import { formatINR, formatShort, formatYears } from '../format';
 import { toTodaysMoney, goalPlan } from '../calc';
@@ -23,7 +23,16 @@ export default function Home({
   goals = [],
   entries = [],
   onInvestGoal,
+  calcAt,
+  onRecalculate,
+  unsaved = {},
+  onSaveUnsaved,
+  onDiscardUnsaved,
 }) {
+  const [recalcing, setRecalcing] = React.useState(false);
+  const calcTime = calcAt
+    ? new Date(calcAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
+    : '—';
   const target = Number(profile.retireAge);
   const tm = !!settings.todaysMoney;
   // Future amounts → today's money when the switch is on
@@ -67,6 +76,35 @@ export default function Home({
 
   return (
     <View>
+      {unsaved.invest || unsaved.profile ? (
+        <Card style={{ backgroundColor: '#FFF6E5', borderWidth: 1, borderColor: C.warn }}>
+          <Text style={[st.h, { marginBottom: 4 }]}>⚠️ Unsaved changes</Text>
+          <Text style={st.body}>
+            You changed{' '}
+            {[unsaved.invest && 'balances / growth rates on the Invest tab', unsaved.profile && 'your plan in Settings']
+              .filter(Boolean)
+              .join(' and ')}{' '}
+            but didn't save. The numbers below don't include those changes yet.
+          </Text>
+          <Button title="Save now & recalculate" onPress={onSaveUnsaved} />
+          <Button title="Discard changes" variant="outline" onPress={onDiscardUnsaved} />
+        </Card>
+      ) : null}
+
+      <View style={st.recalcRow}>
+        <Text style={st.calcAt}>{recalcing ? 'Recalculating…' : `Last calculated: ${calcTime}`}</Text>
+        <Pressable
+          style={st.recalcBtn}
+          onPress={async () => {
+            setRecalcing(true);
+            await onRecalculate();
+            setTimeout(() => setRecalcing(false), 400);
+          }}
+        >
+          <Text style={st.recalcText}>↻ Recalculate</Text>
+        </Pressable>
+      </View>
+
       <Card style={{ backgroundColor: heroColor }}>
         <Text style={st.heroSmall}>You can retire at</Text>
         <Text style={st.heroBig}>{reachable ? `Age ${plan.goalAge.toFixed(1)}` : '—'}</Text>
@@ -372,6 +410,10 @@ const st = StyleSheet.create({
   small: { fontSize: 13, color: C.sub, marginTop: 6 },
   streak: { fontSize: 13, fontWeight: '800', color: C.warn, marginBottom: 8 },
   effect: { fontSize: 13, color: C.good, fontWeight: '700', marginTop: 8 },
+  recalcRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, paddingHorizontal: 4 },
+  calcAt: { fontSize: 12, color: C.sub },
+  recalcBtn: { borderWidth: 1.5, borderColor: C.primary, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 6 },
+  recalcText: { color: C.primary, fontWeight: '800', fontSize: 13 },
   section: { fontSize: 20, fontWeight: '900', color: C.text, marginTop: 6, marginBottom: 10, marginLeft: 4 },
   goalHero: { borderRadius: 14, padding: 14, marginTop: 6 },
   goalHeroSmall: { color: '#fff', opacity: 0.9, fontSize: 13, fontWeight: '600' },
