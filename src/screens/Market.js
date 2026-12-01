@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, TextInput, ActivityIndicator, Pressable, Alert, StyleSheet } from 'react-native';
 import { Card, C } from '../ui';
-import { refreshMarket, loadMarketCache, keyIndices } from '../market';
+import { refreshMarket, loadMarketCache, keyIndices, TILE_TO_NSE } from '../market';
+import IndexDetail from './IndexDetail';
 
 const fmt = (n, d = 2) =>
   n === null || n === undefined ? '—' : Number(n).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -19,11 +20,12 @@ function timeAgo(ts) {
 }
 
 /** Market tab: refreshes when opened and on pull-down (pullCount changes). */
-export default function Market({ pullCount = 0, onRefreshDone }) {
+export default function Market({ pullCount = 0, onRefreshDone, onScrollTop }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState([]);
   const [q, setQ] = useState('');
+  const [selected, setSelected] = useState(null); // { name, quote } of the index being viewed
 
   const refresh = async (prev) => {
     setLoading(true);
@@ -47,10 +49,34 @@ export default function Market({ pullCount = 0, onRefreshDone }) {
     };
   }, []);
 
-  // Pull-to-refresh
+  // Pull-to-refresh (the index screen handles its own refresh when open)
   useEffect(() => {
-    if (pullCount > 0) refresh(data);
+    if (pullCount > 0 && !selected) refresh(data);
   }, [pullCount]);
+
+  const openIndex = (name, quote) => {
+    if (!name) {
+      Alert.alert('Not available', "Stock breakdown isn't available for BSE indices like Sensex. Try Nifty 50 or any NSE index.");
+      return;
+    }
+    setSelected({ name, quote });
+    onScrollTop && onScrollTop();
+  };
+
+  if (selected) {
+    return (
+      <IndexDetail
+        indexName={selected.name}
+        fallbackQuote={selected.quote}
+        pullCount={pullCount}
+        onRefreshDone={onRefreshDone}
+        onBack={() => {
+          setSelected(null);
+          onScrollTop && onScrollTop();
+        }}
+      />
+    );
+  }
 
   const fd = data?.fiiDii;
   const list = (data?.indices || []).filter((i) => i.name.toLowerCase().includes(q.trim().toLowerCase()));
@@ -98,7 +124,7 @@ export default function Market({ pullCount = 0, onRefreshDone }) {
 
       <View style={st.tiles}>
         {keyIndices(data).map(({ label, q: x }) => (
-          <View key={label} style={st.tile}>
+          <Pressable key={label} style={st.tile} onPress={() => openIndex(TILE_TO_NSE[label], x)}>
             <Text style={st.tileLabel}>{label}</Text>
             <Text style={st.tileValue}>{fmt(x?.last)}</Text>
             <Text style={[st.tileChg, { color: color(x?.change) }]}>
@@ -106,7 +132,8 @@ export default function Market({ pullCount = 0, onRefreshDone }) {
                 ? `${sign(x.change)}${fmt(x.change)} (${sign(x.pct)}${fmt(x.pct)}%)`
                 : '—'}
             </Text>
-          </View>
+            {TILE_TO_NSE[label] ? <Text style={st.tap}>Tap for stocks ›</Text> : null}
+          </Pressable>
         ))}
       </View>
 
@@ -120,8 +147,9 @@ export default function Market({ pullCount = 0, onRefreshDone }) {
           placeholderTextColor="#9AA3B8"
           autoCorrect={false}
         />
+        <Text style={st.small}>Tap an index to see its top gainers, losers and all stocks.</Text>
         {list.map((i) => (
-          <View key={i.name} style={st.row}>
+          <Pressable key={i.name} style={st.row} onPress={() => openIndex(i.name, i)}>
             <Text style={st.rowName} numberOfLines={1}>
               {i.name}
             </Text>
@@ -131,7 +159,8 @@ export default function Market({ pullCount = 0, onRefreshDone }) {
                 {i.pct !== null && i.pct !== undefined ? `${sign(i.pct)}${fmt(i.pct)}%` : '—'}
               </Text>
             </View>
-          </View>
+            <Text style={st.chev}>›</Text>
+          </Pressable>
         ))}
         {data?.indices && !list.length ? <Text style={st.small}>No index matches "{q}".</Text> : null}
         <Text style={[st.small, { marginTop: 10 }]}>
@@ -176,4 +205,6 @@ const st = StyleSheet.create({
   rowName: { fontSize: 14, color: C.text, fontWeight: '600', flex: 1, paddingRight: 10 },
   rowLast: { fontSize: 14, color: C.text, fontWeight: '700' },
   rowPct: { fontSize: 12, fontWeight: '700' },
+  tap: { fontSize: 11, color: C.primary, fontWeight: '700', marginTop: 6 },
+  chev: { fontSize: 20, color: C.sub, marginLeft: 8 },
 });

@@ -401,7 +401,13 @@ function Main() {
           ) : undefined
         }
       >
-        {tab === 'market' && <Market pullCount={marketPull} onRefreshDone={() => setMarketRefreshing(false)} />}
+        {tab === 'market' && (
+          <Market
+            pullCount={marketPull}
+            onRefreshDone={() => setMarketRefreshing(false)}
+            onScrollTop={() => scrollRef.current?.scrollTo({ y: 0, animated: false })}
+          />
+        )}
         {tab === 'home' && (
           <>
             <PendingCredits pending={pending} onConfirm={confirmCredit} onSkip={skipCredit} onConfirmAll={confirmAll} />

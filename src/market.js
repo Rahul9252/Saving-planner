@@ -162,3 +162,60 @@ export function keyIndices(data) {
     { label: 'Nifty IT', q: find(/^NIFTY IT$/i) },
   ];
 }
+
+// ─── Stocks inside one NSE index (for the index detail screen) ───────────────
+const IDX_CACHE = 'retireready.idx.';
+
+/** Constituents of an NSE index: price, change, day range, 52-week range, volume. */
+export async function fetchIndexStocks(indexName) {
+  const data = await nseGet(`/api/equity-stockIndices?index=${encodeURIComponent(indexName)}`);
+  const rows = data?.data || [];
+  const head = rows.find((r) => r.priority === 1 || String(r.symbol).toUpperCase() === String(indexName).toUpperCase());
+  const stocks = rows
+    .filter((r) => r !== head && r.symbol && num(r.lastPrice) !== null)
+    .map((r) => ({
+      symbol: r.symbol,
+      name: r.meta?.companyName || r.symbol,
+      last: num(r.lastPrice),
+      change: num(r.change),
+      pct: num(r.pChange),
+      open: num(r.open),
+      high: num(r.dayHigh),
+      low: num(r.dayLow),
+      prevClose: num(r.previousClose),
+      yearHigh: num(r.yearHigh),
+      yearLow: num(r.yearLow),
+      volume: num(r.totalTradedVolume),
+    }));
+  if (!stocks.length) throw new Error('No stock data for this index');
+  const out = {
+    index: indexName,
+    level: head ? { last: num(head.lastPrice), change: num(head.change), pct: num(head.pChange) } : null,
+    breadth: data?.advance
+      ? { up: num(data.advance.advances) || 0, down: num(data.advance.declines) || 0, flat: num(data.advance.unchanged) || 0 }
+      : {
+          up: stocks.filter((s) => s.pct > 0).length,
+          down: stocks.filter((s) => s.pct < 0).length,
+          flat: stocks.filter((s) => !s.pct).length,
+        },
+    asOf: data?.timestamp || null,
+    stocks,
+    refreshedAt: Date.now(),
+  };
+  try {
+    await Storage.setItem(IDX_CACHE + indexName, JSON.stringify(out));
+  } catch {}
+  return out;
+}
+
+export async function loadIndexCache(indexName) {
+  try {
+    const raw = await Storage.getItem(IDX_CACHE + indexName);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** NSE index names for the headline tiles (Sensex is BSE → no breakdown). */
+export const TILE_TO_NSE = { 'Nifty 50': 'NIFTY 50', 'Bank Nifty': 'NIFTY BANK', 'Nifty IT': 'NIFTY IT', Sensex: null };
