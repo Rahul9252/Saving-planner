@@ -184,42 +184,117 @@ export function keyIndices(data) {
 // ─── Stocks inside one NSE index (for the index detail screen) ───────────────
 const IDX_CACHE = 'retireready.idx.';
 
+// NSE retired /api/equity-stockIndices (now 404). Its website now uses NextApi "marketWatchApi".
+// Field names differ between NSE APIs, so rows are read defensively.
+const pick = (row, keys) => {
+  for (const k of keys) {
+    const v = k.includes('.') ? k.split('.').reduce((o, p) => (o ? o[p] : undefined), row) : row?.[k];
+    if (v !== undefined && v !== null && v !== '' && v !== '-') return v;
+  }
+  return undefined;
+};
+const F = {
+  symbol: ['symbol', 'Symbol', 'tradingSymbol', 'trdSymbol', 'sym'],
+  name: ['meta.companyName', 'companyName', 'compName', 'company', 'name'],
+  last: ['lastPrice', 'ltp', 'LTP', 'lastTradedPrice', 'last', 'closePrice', 'price'],
+  change: ['change', 'netChange', 'chng', 'chg', 'priceChange'],
+  pct: ['pChange', 'perChange', 'pchange', 'percentChange', 'perChng', 'pChng', 'pctChange'],
+  open: ['open', 'openPrice'],
+  high: ['dayHigh', 'high', 'highPrice'],
+  low: ['dayLow', 'low', 'lowPrice'],
+  prevClose: ['previousClose', 'prevClose', 'previousClosePrice', 'pClose'],
+  yearHigh: ['yearHigh', 'fiftyTwoWeekHigh', 'high52', 'yHigh', 'wkhi52', 'weekHigh52'],
+  yearLow: ['yearLow', 'fiftyTwoWeekLow', 'low52', 'yLow', 'wklo52', 'weekLow52'],
+  volume: ['totalTradedVolume', 'volume', 'totTradedVol', 'tradedVolume', 'qty'],
+};
+// Find the first array of row-like objects anywhere in the response
+function findRows(obj, depth = 0) {
+  if (!obj || depth > 4) return null;
+  if (Array.isArray(obj)) return obj.length && typeof obj[0] === 'object' ? obj : null;
+  for (const k of ['data', 'Data', 'rows', 'stocks', 'constituents', 'result']) {
+    const r = findRows(obj[k], depth + 1);
+    if (r) return r;
+  }
+  for (const v of Object.values(obj)) {
+    const r = findRows(v, depth + 1);
+    if (r) return r;
+  }
+  return null;
+}
+const SHORT = { 'NIFTY 50': '50', 'NIFTY 500': '500', 'NIFTY 100': '100', 'NIFTY 200': '200' };
+
 /** Constituents of an NSE index: price, change, day range, 52-week range, volume. */
 export async function fetchIndexStocks(indexName) {
-  const data = await nseGet(
-    `/api/equity-stockIndices?index=${encodeURIComponent(indexName)}`,
-    `/market-data/live-equity-market?symbol=${encodeURIComponent(indexName)}`
-  );
-  const rows = data?.data || [];
-  const head = rows.find((r) => r.priority === 1 || String(r.symbol).toUpperCase() === String(indexName).toUpperCase());
+  const page = `/market-data/live-equity-market?symbol=${encodeURIComponent(indexName)}`;
+  const attempts = [
+    ...(SHORT[indexName] ? [`/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol=${SHORT[indexName]}`] : []),
+    `/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol=${encodeURIComponent(indexName)}`,
+    `/api/equity-stockIndices?index=${encodeURIComponent(indexName)}`, // old endpoint, in case it returns
+  ];
+  let data = null;
+  let lastErr = null;
+  let rows = null;
+  for (const path of attempts) {
+    try {
+      data = await nseGet(path, page);
+      rows = findRows(data);
+      if (rows && rows.length > 1) break;
+      lastErr = new Error(`Unexpected format (keys: ${Object.keys(data || {}).slice(0, 6).join(', ') || 'none'})`);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  if (!rows || rows.length < 2) throw lastErr || new Error('No stock data for this index');
+
+  const upper = String(indexName).toUpperCase();
+  const isIndexRow = (r) => {
+    const sym = String(pick(r, F.symbol) || '').toUpperCase();
+    return r.priority === 1 || sym === upper || sym === SHORT[indexName] || sym.startsWith('NIFTY');
+  };
+  const head = rows.find(isIndexRow);
   const stocks = rows
-    .filter((r) => r !== head && r.symbol && num(r.lastPrice) !== null)
-    .map((r) => ({
-      symbol: r.symbol,
-      name: r.meta?.companyName || r.symbol,
-      last: num(r.lastPrice),
-      change: num(r.change),
-      pct: num(r.pChange),
-      open: num(r.open),
-      high: num(r.dayHigh),
-      low: num(r.dayLow),
-      prevClose: num(r.previousClose),
-      yearHigh: num(r.yearHigh),
-      yearLow: num(r.yearLow),
-      volume: num(r.totalTradedVolume),
-    }));
-  if (!stocks.length) throw new Error('No stock data for this index');
+    .filter((r) => !isIndexRow(r))
+    .map((r) => {
+      const last = num(pick(r, F.last));
+      const prevClose = num(pick(r, F.prevClose));
+      let change = num(pick(r, F.change));
+      let pct = num(pick(r, F.pct));
+      if (change === null && last !== null && prevClose) change = last - prevClose;
+      if (pct === null && change !== null && prevClose) pct = (change / prevClose) * 100;
+      const symbol = String(pick(r, F.symbol) || '');
+      return {
+        symbol,
+        name: String(pick(r, F.name) || symbol),
+        last,
+        change,
+        pct,
+        open: num(pick(r, F.open)),
+        high: num(pick(r, F.high)),
+        low: num(pick(r, F.low)),
+        prevClose,
+        yearHigh: num(pick(r, F.yearHigh)),
+        yearLow: num(pick(r, F.yearLow)),
+        volume: num(pick(r, F.volume)),
+      };
+    })
+    .filter((s) => s.symbol && s.last !== null);
+  if (!stocks.length) {
+    const sample = Object.keys(rows[0] || {}).slice(0, 10).join(', ');
+    throw new Error(`Unexpected row format (fields: ${sample})`);
+  }
   const out = {
     index: indexName,
-    level: head ? { last: num(head.lastPrice), change: num(head.change), pct: num(head.pChange) } : null,
+    level: head
+      ? { last: num(pick(head, F.last)), change: num(pick(head, F.change)), pct: num(pick(head, F.pct)) }
+      : null,
     breadth: data?.advance
       ? { up: num(data.advance.advances) || 0, down: num(data.advance.declines) || 0, flat: num(data.advance.unchanged) || 0 }
       : {
-          up: stocks.filter((s) => s.pct > 0).length,
-          down: stocks.filter((s) => s.pct < 0).length,
-          flat: stocks.filter((s) => !s.pct).length,
+          up: stocks.filter((x) => x.pct > 0).length,
+          down: stocks.filter((x) => x.pct < 0).length,
+          flat: stocks.filter((x) => !x.pct).length,
         },
-    asOf: data?.timestamp || null,
+    asOf: data?.timestamp || data?.time || null,
     stocks,
     refreshedAt: Date.now(),
   };
