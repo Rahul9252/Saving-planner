@@ -19,23 +19,41 @@ function withTimeout(promise, ms = 12000) {
   return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('Timed out')), ms))]);
 }
 
-// NSE needs its cookies first (set when the home page is opened), like a browser visit.
+// NSE needs its cookies first (set when a page is opened), like a browser visit.
+// Some data (e.g. stocks of an index) also wants the page that shows it to be opened first.
 let nseWarm = 0;
-async function nseGet(path) {
-  if (Date.now() - nseWarm > 5 * 60 * 1000) {
-    await withTimeout(fetch(`${NSE}/`, { headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': 'en-IN,en;q=0.9' } }));
-    nseWarm = Date.now();
-  }
-  const res = await withTimeout(
-    fetch(`${NSE}${path}`, {
-      headers: {
-        'User-Agent': UA,
-        Accept: 'application/json, text/plain, */*',
-        'Accept-Language': 'en-IN,en;q=0.9',
-        Referer: `${NSE}/`,
-      },
+async function openPage(pagePath) {
+  await withTimeout(
+    fetch(`${NSE}${pagePath}`, {
+      headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-IN,en;q=0.9' },
     })
   );
+}
+async function nseGet(path, pagePath = '/') {
+  const call = () =>
+    withTimeout(
+      fetch(`${NSE}${path}`, {
+        headers: {
+          'User-Agent': UA,
+          Accept: 'application/json, text/plain, */*',
+          'Accept-Language': 'en-IN,en;q=0.9',
+          Referer: `${NSE}${pagePath}`,
+        },
+      })
+    );
+  if (Date.now() - nseWarm > 5 * 60 * 1000) {
+    await openPage('/');
+    nseWarm = Date.now();
+  }
+  if (pagePath !== '/') await openPage(pagePath).catch(() => {});
+  let res = await call();
+  if (!res.ok && [401, 403, 404].includes(res.status)) {
+    // Refresh cookies the way a browser would, then try once more
+    await openPage('/').catch(() => {});
+    if (pagePath !== '/') await openPage(pagePath).catch(() => {});
+    nseWarm = Date.now();
+    res = await call();
+  }
   if (!res.ok) {
     nseWarm = 0;
     throw new Error(`NSE replied ${res.status}`);
@@ -45,7 +63,7 @@ async function nseGet(path) {
 
 /** FII/DII cash-market buy/sell/net (₹ crore) for the latest trading day. */
 export async function fetchFiiDii() {
-  const data = await nseGet('/api/fiidiiTradeReact');
+  const data = await nseGet('/api/fiidiiTradeReact', '/reports/fii-dii');
   const rows = Array.isArray(data) ? data : data?.data || [];
   const pick = (re) => rows.find((r) => re.test(String(r.category || '')));
   const fii = pick(/FII|FPI/i);
@@ -168,7 +186,10 @@ const IDX_CACHE = 'retireready.idx.';
 
 /** Constituents of an NSE index: price, change, day range, 52-week range, volume. */
 export async function fetchIndexStocks(indexName) {
-  const data = await nseGet(`/api/equity-stockIndices?index=${encodeURIComponent(indexName)}`);
+  const data = await nseGet(
+    `/api/equity-stockIndices?index=${encodeURIComponent(indexName)}`,
+    `/market-data/live-equity-market?symbol=${encodeURIComponent(indexName)}`
+  );
   const rows = data?.data || [];
   const head = rows.find((r) => r.priority === 1 || String(r.symbol).toUpperCase() === String(indexName).toUpperCase());
   const stocks = rows
