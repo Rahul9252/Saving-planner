@@ -106,12 +106,17 @@ export default function Settings({ state, draft, setDraft, onSaveProfile, onSave
       </Card>
 
       <Card>
-        <Text style={st.h}>To-do reminders</Text>
+        <Text style={st.h}>To-do & payment reminders</Text>
         <View style={st.switchRow}>
           <Text style={st.switchLabel}>Remind me at 9 AM about to-dos due that day</Text>
           <Switch value={settings.todoReminders !== false} onValueChange={(v) => onSaveSettings({ ...settings, todoReminders: v })} />
         </View>
         <Label>Only tasks with a due date. Overdue pending tasks are included for up to 7 days.</Label>
+        <View style={st.switchRow}>
+          <Text style={st.switchLabel}>Remind me at 9 AM when an expected payment is due</Text>
+          <Switch value={settings.paymentReminders !== false} onValueChange={(v) => onSaveSettings({ ...settings, paymentReminders: v })} />
+        </View>
+        <Label>On the expected date, then every 7 days while it's unpaid (up to 4 weeks).</Label>
       </Card>
 
       <Card>

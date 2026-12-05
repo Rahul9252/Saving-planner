@@ -250,6 +250,37 @@ function Main() {
   const addMoney = (type, amount, note) =>
     setState((s) => ({ ...s, money: [{ id: newId(), type, amount, note, at: new Date().toISOString() }, ...s.money] }));
   const deleteMoney = (id) => setState((s) => ({ ...s, money: s.money.filter((m) => m.id !== id) }));
+  const addExpected = (amount, note, due) =>
+    setState((s) => ({
+      ...s,
+      expected: [...s.expected, { id: newId(), amount, original: amount, note, due, createdAt: new Date().toISOString() }],
+    }));
+  const updateExpected = (id, patch) =>
+    setState((s) => ({
+      ...s,
+      expected: s.expected.map((x) => {
+        if (x.id !== id) return x;
+        // Editing the amount changes what's still pending; keep "already received" the same
+        const received = (x.original || x.amount) - x.amount;
+        return { ...x, ...patch, original: patch.amount + received };
+      }),
+    }));
+  const deleteExpected = (id) => setState((s) => ({ ...s, expected: s.expected.filter((x) => x.id !== id) }));
+  // Money arrived: add it to real income; whatever is left stays expected
+  const receiveExpected = (id, amount) =>
+    setState((s) => {
+      const x = s.expected.find((e) => e.id === id);
+      if (!x) return s;
+      const left = Math.round((x.amount - amount) * 100) / 100;
+      return {
+        ...s,
+        money: [
+          { id: newId(), type: 'income', amount, note: x.note || 'Expected payment', at: new Date().toISOString(), fromExpected: true },
+          ...s.money,
+        ],
+        expected: left > 0 ? s.expected.map((e) => (e.id === id ? { ...e, amount: left } : e)) : s.expected.filter((e) => e.id !== id),
+      };
+    });
 
   // ---------- Actions ----------
   const addEntry = (amount, bucket, goalId = null) =>
@@ -419,7 +450,16 @@ function Main() {
               onDelete={deleteTasks}
             />
           ) : (
-            <Expense entries={state.money} onAdd={addMoney} onDelete={deleteMoney} />
+            <Expense
+              entries={state.money}
+              expected={state.expected}
+              onAdd={addMoney}
+              onDelete={deleteMoney}
+              onAddExpected={addExpected}
+              onReceiveExpected={receiveExpected}
+              onUpdateExpected={updateExpected}
+              onDeleteExpected={deleteExpected}
+            />
           )}
         </SafeAreaView>
       ) : (

@@ -69,6 +69,33 @@ export function todoJobs(state, now = new Date()) {
   return jobs;
 }
 
+/** 9 AM payment reminders: on the expected date, then every 7 days while unpaid (up to 4 weeks late). */
+export function paymentJobs(state, now = new Date()) {
+  const { settings } = state;
+  if (settings.paymentReminders === false || (settings.hiddenTabs || []).includes('expense')) return [];
+  const byDay = {};
+  (state.expected || []).forEach((x) => {
+    const due = parseDue(x.due);
+    if (!due) return;
+    for (let late = 0; late <= 28; late += 7) {
+      const when = new Date(due.getFullYear(), due.getMonth(), due.getDate() + late, 9, 0, 0, 0);
+      if (when <= now || when - now > 60 * 86400000) continue;
+      const key = when.getTime();
+      (byDay[key] = byDay[key] || []).push({ x, late });
+    }
+  });
+  return Object.keys(byDay).map((key) => {
+    const items = byDay[key];
+    const line = ({ x, late }) => `${x.note || 'Payment'} ${formatINR(x.amount)}${late ? ` (${late} days late)` : ''}`;
+    const anyToday = items.some((i) => i.late === 0);
+    return {
+      date: new Date(Number(key)),
+      title: items.length === 1 ? (anyToday ? '💸 Payment due today' : '💸 Still waiting for a payment') : `💸 ${items.length} payments to follow up`,
+      body: items.length === 1 ? `${line(items[0])}. Mark it received in the Expense tab when it arrives.` : items.map(line).join(' · '),
+    };
+  });
+}
+
 // Calls can overlap (every state change triggers one). Run them one at a time and
 // skip straight to the newest state so notifications never get scheduled twice.
 let chain = Promise.resolve();
@@ -88,7 +115,7 @@ async function reschedule(state) {
   try {
     await Notifications.cancelAllScheduledNotificationsAsync();
     const now = new Date();
-    const jobs = todoJobs(state, now);
+    const jobs = [...todoJobs(state, now), ...paymentJobs(state, now)];
     // Don't ask for notification permission until something actually needs it
     if (!state.onboarded && !jobs.length) return;
     const ok = await ensurePermission();

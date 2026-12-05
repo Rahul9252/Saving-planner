@@ -23,7 +23,8 @@ export const DEFAULT_STATE = {
   goals: [], // other goals: { id, name, target, date, saved, monthly, inflate }
   snapshots: {}, // 'YYYY-MM' -> { target, goalAge } (for streak + monthly summary)
   tasks: [], // to-do: { id, title, note, done, createdAt, completedAt?, comment? }
-  money: [], // expense tracker: { id, type: 'income'|'expense', amount, note, at }
+  money: [], // expense tracker: { id, type: 'income'|'expense', amount, note, at, fromExpected? }
+  expected: [], // income not received yet: { id, amount (still pending), original, note, due 'DD-MM-YYYY'|'', createdAt }
   settings: {
     morningOn: true, // weekly nudge
     weeklyDay: 0, // 0 = Sunday
@@ -37,6 +38,7 @@ export const DEFAULT_STATE = {
     chartUnlockedUntil: 0,
     hiddenTabs: [], // tab keys hidden from the bottom bar (see tabs.js)
     todoReminders: true, // 9 AM push on days a pending to-do is due
+    paymentReminders: true, // 9 AM push when an expected payment is due / late
   },
 };
 
@@ -57,6 +59,7 @@ export function normalizeState(s) {
     snapshots: s.snapshots || {},
     tasks: s.tasks || [],
     money: s.money || [],
+    expected: s.expected || [],
   };
 }
 
