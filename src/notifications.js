@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications';
 import { computePlan, pendingCredits, dateKey } from './calc';
 import { formatINR } from './format';
 import { QUOTES, EVENING_LINES, pick } from './quotes';
+import { parseDue } from './todoDates';
 
 const CHANNEL = 'daily-target';
 
@@ -37,22 +38,70 @@ export async function ensurePermission() {
  *  - optional daily evening "log it" reminder (next 7 days)
  * Called on app open and after every change. iOS allows 64 pending notifications, so we stay under 60.
  */
-export async function rescheduleAll(state) {
+/** 9 AM to-do reminders for the next 30 days: tasks due that day, plus pending ones overdue by up to 7 days. */
+export function todoJobs(state, now = new Date()) {
+  const { settings } = state;
+  if (settings.todoReminders === false || (settings.hiddenTabs || []).includes('todo')) return [];
+  const dated = (state.tasks || [])
+    .filter((t) => !t.done && parseDue(t.due))
+    .map((t) => ({ title: t.title, day: parseDue(t.due) }));
+  if (!dated.length) return [];
+  const names = (list) => {
+    const shown = list.slice(0, 3).map((t) => t.title).join(', ');
+    return list.length > 3 ? `${shown} +${list.length - 3} more` : shown;
+  };
+  const jobs = [];
+  for (let i = 0; i < 30; i++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    const when = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9, 0, 0, 0);
+    if (when <= now) continue;
+    const today = dated.filter((t) => t.day.getTime() === day.getTime());
+    const overdue = dated.filter((t) => {
+      const late = Math.round((day - t.day) / 86400000);
+      return late >= 1 && late <= 7;
+    });
+    if (!today.length && !overdue.length) continue;
+    const parts = [];
+    if (today.length) parts.push(`${today.length} due today: ${names(today)}`);
+    if (overdue.length) parts.push(`${overdue.length} overdue: ${names(overdue)}`);
+    jobs.push({ date: when, title: '📋 To-do for today', body: parts.join(' · ') });
+  }
+  return jobs;
+}
+
+// Calls can overlap (every state change triggers one). Run them one at a time and
+// skip straight to the newest state so notifications never get scheduled twice.
+let chain = Promise.resolve();
+let latest = null;
+export function rescheduleAll(state) {
+  latest = state;
+  chain = chain.then(() => {
+    if (!latest) return;
+    const s = latest;
+    latest = null;
+    return reschedule(s);
+  });
+  return chain;
+}
+
+async function reschedule(state) {
   try {
-    const ok = await ensurePermission();
     await Notifications.cancelAllScheduledNotificationsAsync();
-    if (!ok || !state.onboarded) return;
-    const { settings } = state;
     const now = new Date();
+    const jobs = todoJobs(state, now);
+    // Don't ask for notification permission until something actually needs it
+    if (!state.onboarded && !jobs.length) return;
+    const ok = await ensurePermission();
+    if (!ok) return;
+    const { settings } = state;
     const extras = { events: state.events || [], income: state.income || [] };
-    const jobs = [];
     const at = (day, hour) => {
       const d = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, 0, 0, 0);
       return d;
     };
 
     // Weekly nudge
-    if (settings.morningOn) {
+    if (state.onboarded && settings.morningOn) {
       const wd = settings.weeklyDay ?? 0;
       let first = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       while (first.getDay() !== wd || at(first, settings.morningHour) <= now) first.setDate(first.getDate() + 1);
@@ -71,7 +120,7 @@ export async function rescheduleAll(state) {
     }
 
     // Due-date reminders for auto-investments
-    if (settings.creditRemindersOn !== false && (state.recurring || []).length) {
+    if (state.onboarded && settings.creditRemindersOn !== false && (state.recurring || []).length) {
       const until = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 42);
       const upcoming = pendingCredits(
         state.recurring.map((r) => ({ ...r, startDate: dateKey(now), processed: [] })),
@@ -90,7 +139,7 @@ export async function rescheduleAll(state) {
     }
 
     // Optional daily evening reminder
-    if (settings.eveningOn) {
+    if (state.onboarded && settings.eveningOn) {
       for (let d = 0; d < 7; d++) {
         const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
         const when = at(day, settings.eveningHour);

@@ -79,7 +79,7 @@ function Main() {
   useEffect(() => {
     if (!state) return;
     saveState(state);
-    if (state.onboarded) rescheduleAll(state);
+    rescheduleAll(state); // to-do reminders work even before the retirement plan is set up
   }, [state, tick]);
 
   const plan = useMemo(
@@ -237,8 +237,8 @@ function Main() {
   };
 
   // ---------- To-do & Expense ----------
-  const addTask = (title, note) =>
-    setState((s) => ({ ...s, tasks: [{ id: newId(), title, note, done: false, createdAt: new Date().toISOString() }, ...s.tasks] }));
+  const addTask = (title, note, due = '') =>
+    setState((s) => ({ ...s, tasks: [{ id: newId(), title, note, due, done: false, createdAt: new Date().toISOString() }, ...s.tasks] }));
   const updateTask = (id, patch) => setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
   const completeTasks = (ids, comment) => {
     const now = new Date().toISOString();

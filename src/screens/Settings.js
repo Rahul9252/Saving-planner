@@ -106,6 +106,15 @@ export default function Settings({ state, draft, setDraft, onSaveProfile, onSave
       </Card>
 
       <Card>
+        <Text style={st.h}>To-do reminders</Text>
+        <View style={st.switchRow}>
+          <Text style={st.switchLabel}>Remind me at 9 AM about to-dos due that day</Text>
+          <Switch value={settings.todoReminders !== false} onValueChange={(v) => onSaveSettings({ ...settings, todoReminders: v })} />
+        </View>
+        <Label>Only tasks with a due date. Overdue pending tasks are included for up to 7 days.</Label>
+      </Card>
+
+      <Card>
         <Text style={st.h}>Show tabs</Text>
         {TABS.filter((t) => t.key !== 'settings').map((t) => {
           const hidden = settings.hiddenTabs || [];

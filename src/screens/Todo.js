@@ -3,7 +3,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   View, Text, TextInput, Pressable, FlatList, Modal, Alert, KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
-import { C } from '../ui';
+import { C, DateField } from '../ui';
+import { parseDue, dueLabel } from '../todoDates';
 
 const fmt = (iso) => {
   if (!iso) return '';
@@ -25,8 +26,18 @@ function Checkbox({ checked, color = C.primary }) {
 
 export default function Todo({ tasks, onAdd, onUpdate, onComplete, onReopen, onDelete }) {
   const [view, setView] = useState('pending');
+  // Dated tasks first (soonest on top), then undated ones (newest first)
   const pending = useMemo(
-    () => tasks.filter((t) => !t.done).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    () =>
+      tasks
+        .filter((t) => !t.done)
+        .sort((a, b) => {
+          const da = parseDue(a.due), db = parseDue(b.due);
+          if (da && db) return da - db;
+          if (da) return -1;
+          if (db) return 1;
+          return b.createdAt.localeCompare(a.createdAt);
+        }),
     [tasks]
   );
   const completed = useMemo(
@@ -60,9 +71,40 @@ function SegBtn({ label, active, onPress }) {
   );
 }
 
+function DueTag({ due }) {
+  const l = dueLabel(due);
+  if (!l) return null;
+  const color = l.tone === 'bad' ? C.bad : l.tone === 'warn' ? C.warn : C.primary;
+  return (
+    <View style={[s.dueTag, { borderColor: color }]}>
+      <Text style={[s.dueText, { color }]}>📅 {l.text}</Text>
+    </View>
+  );
+}
+
+function DuePicker({ value, onChange }) {
+  return (
+    <View style={{ marginTop: 10 }}>
+      <DateField
+        label="Due date (optional) — reminder at 9 AM"
+        value={value}
+        onChange={onChange}
+        placeholder="No due date"
+        minimumDate={new Date()}
+      />
+      {!!value && (
+        <Pressable onPress={() => onChange('')} style={{ marginTop: -8 }}>
+          <Text style={[s.link, { color: C.bad, marginTop: 0 }]}>Remove due date</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 function Pending({ tasks, onAdd, onUpdate, onComplete, onDelete }) {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
+  const [due, setDue] = useState('');
   const [showNote, setShowNote] = useState(false);
   const [selected, setSelected] = useState([]);
   const [doneModal, setDoneModal] = useState(false);
@@ -78,9 +120,10 @@ function Pending({ tasks, onAdd, onUpdate, onComplete, onDelete }) {
   const add = () => {
     const t = title.trim();
     if (!t) return;
-    onAdd(t, note.trim());
+    onAdd(t, note.trim(), due);
     setTitle('');
     setNote('');
+    setDue('');
     setShowNote(false);
   };
 
@@ -108,17 +151,20 @@ function Pending({ tasks, onAdd, onUpdate, onComplete, onDelete }) {
           </Pressable>
         </View>
         {showNote ? (
-          <TextInput
-            style={[s.input, s.noteInput]}
-            placeholder="Note (optional)"
-            placeholderTextColor={C.sub}
-            value={note}
-            onChangeText={setNote}
-            multiline
-          />
+          <>
+            <TextInput
+              style={[s.input, s.noteInput]}
+              placeholder="Note (optional)"
+              placeholderTextColor={C.sub}
+              value={note}
+              onChangeText={setNote}
+              multiline
+            />
+            <DuePicker value={due} onChange={setDue} />
+          </>
         ) : (
           <Pressable onPress={() => setShowNote(true)}>
-            <Text style={s.link}>+ Add a note</Text>
+            <Text style={s.link}>+ Add a note or due date</Text>
           </Pressable>
         )}
       </View>
@@ -147,6 +193,7 @@ function Pending({ tasks, onAdd, onUpdate, onComplete, onDelete }) {
               <View style={{ flex: 1 }}>
                 <Text style={s.cardTitle}>{item.title}</Text>
                 {!!item.note && <Text style={s.note}>📝 {item.note}</Text>}
+                <DueTag due={item.due} />
                 <Text style={s.date}>Added {fmt(item.createdAt)}</Text>
               </View>
               <Pressable hitSlop={10} onPress={() => setEditing(item)}>
@@ -224,8 +271,9 @@ function CompleteModal({ visible, count, onCancel, onConfirm }) {
 function EditModal({ task, onCancel, onSave }) {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
+  const [due, setDue] = useState('');
   useEffect(() => {
-    if (task) { setTitle(task.title); setNote(task.note || ''); }
+    if (task) { setTitle(task.title); setNote(task.note || ''); setDue(task.due || ''); }
   }, [task]);
   return (
     <Modal visible={!!task} transparent animationType="slide" onRequestClose={onCancel}>
@@ -241,13 +289,14 @@ function EditModal({ task, onCancel, onSave }) {
             placeholderTextColor={C.sub}
             multiline
           />
+          <DuePicker value={due} onChange={setDue} />
           <View style={[s.row, { marginTop: 16, gap: 10 }]}>
             <Pressable style={[s.actionBtn, s.ghostBtn]} onPress={onCancel}>
               <Text style={[s.actionText, { color: C.text }]}>Cancel</Text>
             </Pressable>
             <Pressable
               style={[s.actionBtn, { backgroundColor: C.primary, flex: 2 }, !title.trim() && { opacity: 0.4 }]}
-              onPress={() => title.trim() && onSave({ title: title.trim(), note: note.trim() })}
+              onPress={() => title.trim() && onSave({ title: title.trim(), note: note.trim(), due })}
             >
               <Text style={s.actionText}>Save</Text>
             </Pressable>
@@ -342,6 +391,8 @@ const s = StyleSheet.create({
   note: { marginTop: 4, fontSize: 14, color: '#374151' },
   date: { marginTop: 6, fontSize: 12, color: C.sub },
   edit: { color: C.primary, fontWeight: '700', fontSize: 14 },
+  dueTag: { alignSelf: 'flex-start', marginTop: 6, borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
+  dueText: { fontSize: 12, fontWeight: '700' },
 
   box: { width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: '#9CA3AF', alignItems: 'center', justifyContent: 'center', marginTop: 1 },
   tick: { color: '#fff', fontWeight: '800', fontSize: 14, lineHeight: 16 },

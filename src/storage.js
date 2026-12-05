@@ -36,6 +36,7 @@ export const DEFAULT_STATE = {
     appLock: false,
     chartUnlockedUntil: 0,
     hiddenTabs: [], // tab keys hidden from the bottom bar (see tabs.js)
+    todoReminders: true, // 9 AM push on days a pending to-do is due
   },
 };
 
