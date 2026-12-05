@@ -22,15 +22,12 @@ import { FutureEvents, RetirementIncome } from './src/screens/PlanExtras';
 import { formatShort } from './src/format';
 import * as LocalAuthentication from 'expo-local-authentication';
 import Recurring, { PendingCredits } from './src/screens/Recurring';
+import Todo from './src/screens/Todo';
+import Expense from './src/screens/Expense';
+import { visibleTabs, PLAN_TABS } from './src/tabs';
 
-const TABS = [
-  { key: 'home', label: 'Home', icon: '🏠' },
-  { key: 'goals', label: 'Goals', icon: '🎯' },
-  { key: 'invest', label: 'Invest', icon: '💼' },
-  { key: 'log', label: 'Log', icon: '✍️' },
-  { key: 'market', label: 'Market', icon: '📈' },
-  { key: 'settings', label: 'Settings', icon: '⚙️' },
-];
+const APP_NAME = 'Everyday Planner';
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 export default function App() {
   return (
@@ -42,7 +39,7 @@ export default function App() {
 
 function Main() {
   const [state, setState] = useState(null);
-  const [tab, setTab] = useState('home');
+  const [tab, setTab] = useState(null); // set to the first visible tab once data loads
   const [step, setStep] = useState(1); // onboarding step
   const [tick, setTick] = useState(0); // bumps when the app comes back to foreground (new day etc.)
   const [investDraft, setInvestDraft] = useState(null);
@@ -159,7 +156,15 @@ function Main() {
     if (state) setInvestDraft((d) => (d ? { ...d, balances: state.balances } : d));
   }, [balancesKey]);
 
-  if (!state) {
+  // Open on the first visible tab, and move off a tab that was just hidden
+  const tabsKey = state ? (state.settings.hiddenTabs || []).join(',') : '';
+  useEffect(() => {
+    if (!state) return;
+    const keys = visibleTabs(state.settings).map((t) => t.key);
+    if (!tab || !keys.includes(tab)) setTab(keys[0]);
+  }, [tabsKey, !!state]);
+
+  if (!state || !tab) {
     return (
       <View style={[st.fill, { justifyContent: 'center' }]}>
         <ActivityIndicator size="large" color={C.primary} />
@@ -230,6 +235,21 @@ function Main() {
       },
     ]);
   };
+
+  // ---------- To-do & Expense ----------
+  const addTask = (title, note) =>
+    setState((s) => ({ ...s, tasks: [{ id: newId(), title, note, done: false, createdAt: new Date().toISOString() }, ...s.tasks] }));
+  const updateTask = (id, patch) => setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
+  const completeTasks = (ids, comment) => {
+    const now = new Date().toISOString();
+    setState((s) => ({ ...s, tasks: s.tasks.map((t) => (ids.includes(t.id) ? { ...t, done: true, completedAt: now, comment } : t)) }));
+  };
+  const reopenTask = (id) =>
+    setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, done: false, completedAt: null, comment: '' } : t)) }));
+  const deleteTasks = (ids) => setState((s) => ({ ...s, tasks: s.tasks.filter((t) => !ids.includes(t.id)) }));
+  const addMoney = (type, amount, note) =>
+    setState((s) => ({ ...s, money: [{ id: newId(), type, amount, note, at: new Date().toISOString() }, ...s.money] }));
+  const deleteMoney = (id) => setState((s) => ({ ...s, money: s.money.filter((m) => m.id !== id) }));
 
   // ---------- Actions ----------
   const addEntry = (amount, bucket, goalId = null) =>
@@ -342,14 +362,15 @@ function Main() {
     setState(DEFAULT_STATE);
     setInvestDraft({ balances: DEFAULT_STATE.balances, rates: DEFAULT_STATE.profile.rates });
     setStep(1);
+    setTab(visibleTabs(DEFAULT_STATE.settings)[0].key);
     rescheduleAll(DEFAULT_STATE);
   };
 
-  // ---------- Onboarding ----------
-  if (!state.onboarded) {
-    return (
-      <Screen scrollRef={scrollRef}>
-        <Text style={st.brand}>RetireReady</Text>
+  // ---------- Retirement setup (shown on plan tabs until done) ----------
+  const needsSetup = !state.onboarded && PLAN_TABS.includes(tab);
+  const onboarding = needsSetup && (
+      <>
+        <Text style={st.brand}>Retirement plan</Text>
         <Text style={st.stepText}>Step {step} of 2</Text>
         {step === 1 ? (
           <Card>
@@ -378,13 +399,30 @@ function Main() {
             <Button title="← Back" variant="outline" onPress={() => setStep(1)} />
           </Card>
         )}
-      </Screen>
-    );
-  }
+      </>
+  );
+  const fullScreenTab = tab === 'todo' || tab === 'expense';
 
   // ---------- Main app ----------
   return (
     <View style={st.fill}>
+      {fullScreenTab ? (
+        <SafeAreaView edges={['top']} style={st.fill}>
+          <StatusBar style="dark" />
+          {tab === 'todo' ? (
+            <Todo
+              tasks={state.tasks}
+              onAdd={addTask}
+              onUpdate={updateTask}
+              onComplete={completeTasks}
+              onReopen={reopenTask}
+              onDelete={deleteTasks}
+            />
+          ) : (
+            <Expense entries={state.money} onAdd={addMoney} onDelete={deleteMoney} />
+          )}
+        </SafeAreaView>
+      ) : (
       <Screen
         scrollRef={scrollRef}
         withTabs
@@ -401,6 +439,7 @@ function Main() {
           ) : undefined
         }
       >
+        {onboarding}
         {tab === 'market' && (
           <Market
             pullCount={marketPull}
@@ -408,7 +447,7 @@ function Main() {
             onScrollTop={() => scrollRef.current?.scrollTo({ y: 0, animated: false })}
           />
         )}
-        {tab === 'home' && (
+        {!needsSetup && tab === 'home' && (
           <>
             <PendingCredits pending={pending} onConfirm={confirmCredit} onSkip={skipCredit} onConfirmAll={confirmAll} />
             <Home
@@ -443,7 +482,7 @@ function Main() {
             />
           </>
         )}
-        {tab === 'invest' && (
+        {!needsSetup && tab === 'invest' && (
           <Card>
             <Title>Current investments</Title>
             <InvestmentsForm
@@ -455,7 +494,7 @@ function Main() {
             <Button title="Save & recalculate" onPress={saveInvestments} />
           </Card>
         )}
-        {tab === 'invest' && (
+        {!needsSetup && tab === 'invest' && (
           <>
             <Recurring items={state.recurring} profile={state.profile} onSave={saveRecurring} onDelete={deleteRecurring} />
             <FutureEvents items={state.events} onSave={saveIn('events')} onDelete={deleteIn('events')} />
@@ -469,7 +508,7 @@ function Main() {
             />
           </>
         )}
-        {tab === 'goals' && (
+        {!needsSetup && tab === 'goals' && (
           <Goals
             goals={state.goals}
             profile={state.profile}
@@ -482,7 +521,7 @@ function Main() {
             }}
           />
         )}
-        {tab === 'log' && (
+        {!needsSetup && tab === 'log' && (
           <Log
             plan={plan}
             entries={state.entries}
@@ -505,14 +544,15 @@ function Main() {
           />
         )}
       </Screen>
+      )}
 
       <AdBanner position="bottom" testMode={!!state.settings.adTestMode} />
 
       <SafeAreaView edges={['bottom']} style={st.tabBar}>
-        {TABS.filter((t) => t.key !== 'market' || state.settings.marketTab !== false).map((t) => (
+        {visibleTabs(state.settings).map((t) => (
           <Pressable key={t.key} onPress={() => goTab(t.key)} style={st.tab}>
             <Text style={{ fontSize: 20, opacity: tab === t.key ? 1 : 0.5 }}>{t.icon}</Text>
-            <Text style={[st.tabLabel, tab === t.key && { color: C.primary }]}>{t.label}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[st.tabLabel, tab === t.key && { color: C.primary }]}>{t.label}</Text>
           </Pressable>
         ))}
       </SafeAreaView>
@@ -523,7 +563,7 @@ function Main() {
 function LockScreen({ onUnlock }) {
   const unlock = async () => {
     try {
-      const res = await LocalAuthentication.authenticateAsync({ promptMessage: 'Unlock RetireReady' });
+      const res = await LocalAuthentication.authenticateAsync({ promptMessage: `Unlock ${APP_NAME}` });
       if (res.success) onUnlock();
     } catch {}
   };
@@ -533,7 +573,7 @@ function LockScreen({ onUnlock }) {
   return (
     <View style={[st.fill, { justifyContent: 'center', alignItems: 'center', padding: 30 }]}>
       <Text style={{ fontSize: 48 }}>🔒</Text>
-      <Text style={[st.brand, { marginBottom: 20 }]}>RetireReady</Text>
+      <Text style={[st.brand, { marginBottom: 20 }]}>{APP_NAME}</Text>
       <Button title="Unlock" onPress={unlock} style={{ alignSelf: 'stretch' }} />
     </View>
   );
@@ -569,5 +609,5 @@ const st = StyleSheet.create({
     paddingTop: 8,
   },
   tab: { flex: 1, alignItems: 'center', paddingBottom: 6 },
-  tabLabel: { fontSize: 12, color: C.sub, fontWeight: '700', marginTop: 2 },
+  tabLabel: { fontSize: 11, color: C.sub, fontWeight: '700', marginTop: 2, paddingHorizontal: 1 },
 });

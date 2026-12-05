@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "RetireReady",
+    "name": "Everyday Planner",
     "slug": "retirement-planner",
     "version": "1.1.0",
     "orientation": "portrait",
@@ -51,7 +51,7 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Use Face ID to unlock RetireReady."
+          "faceIDPermission": "Use Face ID to unlock Everyday Planner."
         }
       ]
     ],

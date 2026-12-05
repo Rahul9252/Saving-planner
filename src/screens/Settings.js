@@ -3,6 +3,7 @@ import { View, Text, Switch, Alert, StyleSheet } from 'react-native';
 import { Card, Button, Chip, Label, C } from '../ui';
 import ProfileForm from './ProfileForm';
 import { validateProfile } from '../calc';
+import { TABS } from '../tabs';
 import { getAdStatus } from '../ads';
 import { exportBackup, pickBackup } from '../backup';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -105,12 +106,24 @@ export default function Settings({ state, draft, setDraft, onSaveProfile, onSave
       </Card>
 
       <Card>
-        <Text style={st.h}>Market tab</Text>
-        <View style={st.switchRow}>
-          <Text style={st.switchLabel}>Show the Market tab (FII/DII and indices)</Text>
-          <Switch value={settings.marketTab !== false} onValueChange={(v) => onSaveSettings({ ...settings, marketTab: v })} />
-        </View>
-        <Label>For your personal reference. Data comes from NSE and Yahoo Finance when you open the tab.</Label>
+        <Text style={st.h}>Show tabs</Text>
+        {TABS.filter((t) => t.key !== 'settings').map((t) => {
+          const hidden = settings.hiddenTabs || [];
+          return (
+            <View key={t.key} style={st.switchRow}>
+              <Text style={st.switchLabel}>
+                {t.icon}  {t.label}
+              </Text>
+              <Switch
+                value={!hidden.includes(t.key)}
+                onValueChange={(v) =>
+                  onSaveSettings({ ...settings, hiddenTabs: v ? hidden.filter((k) => k !== t.key) : [...hidden, t.key] })
+                }
+              />
+            </View>
+          );
+        })}
+        <Label>Hidden tabs keep their data. Settings is always shown. Market data comes from NSE and Yahoo Finance when you open that tab.</Label>
       </Card>
 
       <Card>

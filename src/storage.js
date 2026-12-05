@@ -22,6 +22,8 @@ export const DEFAULT_STATE = {
   income: [], // income after retirement: { id, label, monthly, inflationLinked, startAge }
   goals: [], // other goals: { id, name, target, date, saved, monthly, inflate }
   snapshots: {}, // 'YYYY-MM' -> { target, goalAge } (for streak + monthly summary)
+  tasks: [], // to-do: { id, title, note, done, createdAt, completedAt?, comment? }
+  money: [], // expense tracker: { id, type: 'income'|'expense', amount, note, at }
   settings: {
     morningOn: true, // weekly nudge
     weeklyDay: 0, // 0 = Sunday
@@ -33,6 +35,7 @@ export const DEFAULT_STATE = {
     todaysMoney: false,
     appLock: false,
     chartUnlockedUntil: 0,
+    hiddenTabs: [], // tab keys hidden from the bottom bar (see tabs.js)
   },
 };
 
@@ -44,14 +47,23 @@ export function normalizeState(s) {
     ...s,
     profile: { ...DEFAULT_STATE.profile, ...s.profile, rates: { ...DEFAULT_STATE.profile.rates, ...(s.profile && s.profile.rates) } },
     balances: { ...DEFAULT_STATE.balances, ...s.balances },
-    settings: { ...DEFAULT_STATE.settings, ...s.settings },
+    settings: normalizeSettings({ ...DEFAULT_STATE.settings, ...s.settings }),
     entries: s.entries || [],
     recurring: s.recurring || [],
     events: s.events || [],
     income: s.income || [],
     goals: s.goals || [],
     snapshots: s.snapshots || {},
+    tasks: s.tasks || [],
+    money: s.money || [],
   };
+}
+
+// The old "Show Market tab" switch now lives in hiddenTabs.
+function normalizeSettings(st) {
+  const hidden = Array.isArray(st.hiddenTabs) ? st.hiddenTabs : [];
+  const { marketTab, ...rest } = st;
+  return { ...rest, hiddenTabs: marketTab === false && !hidden.includes('market') ? [...hidden, 'market'] : hidden };
 }
 
 export async function loadState() {

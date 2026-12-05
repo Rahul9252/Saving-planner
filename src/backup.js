@@ -6,7 +6,7 @@ import { makeBackup, isValidBackup } from './storage';
 import { dateKey } from './calc';
 
 export async function exportBackup(state) {
-  const file = new File(Paths.cache, `RetireReady-backup-${dateKey()}.json`);
+  const file = new File(Paths.cache, `EverydayPlanner-backup-${dateKey()}.json`);
   if (file.exists) file.delete();
   file.create();
   await file.write(makeBackup(state));
@@ -14,7 +14,7 @@ export async function exportBackup(state) {
   await Sharing.shareAsync(file.uri, {
     mimeType: 'application/json',
     UTI: 'public.json',
-    dialogTitle: 'Save your RetireReady backup',
+    dialogTitle: 'Save your Everyday Planner backup',
   });
 }
 
@@ -31,8 +31,8 @@ export async function pickBackup() {
   try {
     obj = JSON.parse(text);
   } catch {
-    throw new Error("That file isn't a RetireReady backup.");
+    throw new Error("That file isn't an Everyday Planner backup.");
   }
-  if (!isValidBackup(obj)) throw new Error("That file isn't a RetireReady backup.");
+  if (!isValidBackup(obj)) throw new Error("That file isn't an Everyday Planner backup.");
   return obj.data;
 }
