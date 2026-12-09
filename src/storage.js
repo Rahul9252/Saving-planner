@@ -25,6 +25,7 @@ export const DEFAULT_STATE = {
   tasks: [], // to-do: { id, title, note, done, createdAt, completedAt?, comment? }
   money: [], // expense tracker: { id, type: 'income'|'expense', amount, note, at, fromExpected? }
   expected: [], // income not received yet: { id, amount (still pending), original, note, due 'DD-MM-YYYY'|'', createdAt }
+  study: { done: {}, custom: {}, pdfs: [] }, // RAS / EO-RO ticks (topic id -> time), own topics, saved PDF links
   settings: {
     morningOn: true, // weekly nudge
     weeklyDay: 0, // 0 = Sunday
@@ -60,6 +61,7 @@ export function normalizeState(s) {
     tasks: s.tasks || [],
     money: s.money || [],
     expected: s.expected || [],
+    study: { ...DEFAULT_STATE.study, ...s.study },
   };
 }
 

@@ -2,6 +2,7 @@
 export const TABS = [
   { key: 'todo', label: 'To-do', icon: '✅' },
   { key: 'expense', label: 'Expense', icon: '💰' },
+  { key: 'study', label: 'Study', icon: '📖' },
   { key: 'home', label: 'Retire', icon: '🏠' },
   { key: 'goals', label: 'Goals', icon: '🎯' },
   { key: 'invest', label: 'Invest', icon: '💼' },
