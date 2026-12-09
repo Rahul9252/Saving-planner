@@ -121,7 +121,8 @@ function Checklist({ exam, study, onChange, onOpen }) {
 
       {exam.subjects.map((sub) => {
         const subKey = `${exam.key}:${sub.id}`;
-        const topics = [...sub.topics, ...(custom[subKey] || []).map((t) => ({ ...t, custom: true }))];
+        const items = [...sub.topics, ...(custom[subKey] || []).map((t) => ({ ...t, custom: true }))];
+        const topics = items.filter((t) => t.id);
         const n = topics.filter((t) => done[t.id]).length;
         const isOpen = !!open[sub.id];
         const all = n === topics.length && topics.length > 0;
@@ -147,7 +148,9 @@ function Checklist({ exam, study, onChange, onOpen }) {
                 <Pressable onPress={() => setMany(topics.map((t) => t.id), !all)}>
                   <Text style={[s.link, { marginTop: 0, marginBottom: 6 }]}>{all ? 'Untick all' : 'Tick all'}</Text>
                 </Pressable>
-                {topics.map((t) => (
+                {items.map((t, i) => t.h ? (
+                  <Text key={`h${i}`} style={s.subHead}>{t.h}</Text>
+                ) : (
                   <Pressable
                     key={t.id}
                     style={s.topic}
@@ -330,6 +333,7 @@ const s = StyleSheet.create({
   note: { fontSize: 12, color: C.sub, fontWeight: '600' },
   chev: { color: C.sub, fontSize: 14, marginLeft: 8 },
   topic: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.track },
+  subHead: { marginTop: 12, marginBottom: 2, fontSize: 12, fontWeight: '800', color: C.primary, textTransform: 'uppercase', letterSpacing: 0.6 },
   topicText: { flex: 1, fontSize: 15, color: C.text, lineHeight: 21 },
   strike: { textDecorationLine: 'line-through', color: C.sub },
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: '#9CA3AF', alignItems: 'center', justifyContent: 'center', marginTop: 0 },
