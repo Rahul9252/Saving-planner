@@ -1,39 +1,17 @@
 // Study: RAS Pre & EO/RO syllabus checklists, plus a reading corner
 // (Sujas and other free official publications, opened in the in-app reader).
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   View, Text, TextInput, Pressable, ScrollView, Alert, KeyboardAvoidingView, Platform, StyleSheet,
+  Modal, ActivityIndicator, Linking,
 } from 'react-native';
 import { C, ProgressBar } from '../ui';
 import { EXAMS, examTopicIds } from '../syllabus';
-import Reader, { openDoc } from './Reader';
+import Reader, { openDoc, WebViewComponent as WebView } from './Reader';
+import PdfViewer from './PdfViewer';
+import { SUJAS_URL, isPdfUrl, downloadPdf, deletePdf, pdfFile, titleFromUrl } from '../pdfStore';
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-
-const SOURCES = [
-  {
-    group: 'Rajasthan',
-    items: [
-      { title: 'Sujas & DIPR publications (official)', url: 'https://dipr.rajasthan.gov.in/home', note: 'Sujas magazine, e-bulletin, Zila Darshan booklets' },
-      { title: 'Sujas archive — month-wise PDFs', url: 'https://rajras.in/tag/sujas/', note: 'RajRAS page linking to the DIPR-hosted PDFs (not a govt site)' },
-      { title: 'Rajasthan Economic Review', url: 'https://statistics.rajasthan.gov.in/', note: 'Directorate of Economics & Statistics' },
-      { title: 'Rajasthan Budget documents', url: 'https://finance.rajasthan.gov.in/', note: 'Finance Department' },
-    ],
-  },
-  {
-    group: 'RPSC',
-    items: [
-      { title: 'RPSC website', url: 'https://rpsc.rajasthan.gov.in/', note: 'Syllabus, previous papers, answer keys, notices' },
-    ],
-  },
-  {
-    group: 'National',
-    items: [
-      { title: 'Yojana & Kurukshetra', url: 'https://publicationsdivision.nic.in/', note: 'Publications Division journals (Hindi & English)' },
-      { title: 'PIB — press releases', url: 'https://pib.gov.in/', note: 'Official central govt news' },
-    ],
-  },
-];
 
 function Checkbox({ checked }) {
   return (
@@ -65,14 +43,14 @@ export default function Study({ study, onChange }) {
           {EXAMS.map((e) => (
             <SegBtn key={e.key} label={e.name} active={view === e.key} onPress={() => setView(e.key)} />
           ))}
-          <SegBtn label="📚 Read" active={view === 'read'} onPress={() => setView('read')} />
+          <SegBtn label="📰 Sujas" active={view === 'read'} onPress={() => setView('read')} />
         </View>
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {exam ? (
           <Checklist key={exam.key} exam={exam} study={study} onChange={onChange} onOpen={open} />
         ) : (
-          <ReadCorner study={study} onChange={onChange} onOpen={open} />
+          <ReadCorner study={study} onChange={onChange} />
         )}
       </KeyboardAvoidingView>
       <Reader doc={doc} onClose={() => setDoc(null)} />
@@ -226,92 +204,110 @@ function AddTopic({ onAdd }) {
   );
 }
 
-// ---------------- Reading corner ----------------
-function ReadCorner({ study, onChange, onOpen }) {
-  const [title, setTitle] = useState('');
-  const [url, setUrl] = useState('');
-  const pdfs = study.pdfs;
+// ---------------- Read: Sujas page from DIPR ----------------
+function ReadCorner({ study, onChange }) {
+  const web = useRef(null);
+  const [canBack, setCanBack] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [pdf, setPdf] = useState(null);
+  const [showDl, setShowDl] = useState(false);
+  const pdfs = study.pdfs.filter((p) => p.name);
 
-  const save = () => {
-    let u = url.trim();
-    if (!u) return;
-    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-    const t = title.trim() || u.split('/').pop() || 'Document';
-    onChange({ ...study, pdfs: [{ id: newId(), title: t, url: u, addedAt: new Date().toISOString() }, ...pdfs] });
-    setTitle('');
-    setUrl('');
+  const openPdf = async (url) => {
+    const have = pdfs.find((p) => p.url === url && pdfFile(p.name).exists);
+    if (have) { setPdf(have); return; }
+    setBusy('Downloading PDF…');
+    try {
+      const name = await downloadPdf(url);
+      const entry = { id: newId(), title: titleFromUrl(url), url, name, addedAt: new Date().toISOString() };
+      onChange({ ...study, pdfs: [entry, ...study.pdfs.filter((p) => p.url !== url)] });
+      setPdf(entry);
+    } catch (e) {
+      Alert.alert('Download failed', 'Could not download this PDF. Check your internet and try again.');
+    } finally {
+      setBusy('');
+    }
   };
+
   const remove = (p) =>
-    Alert.alert('Remove', `Remove "${p.title}" from your list?`, [
+    Alert.alert('Delete download', `Delete "${p.title}" from your phone?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => onChange({ ...study, pdfs: pdfs.filter((x) => x.id !== p.id) }) },
+      {
+        text: 'Delete', style: 'destructive',
+        onPress: () => { deletePdf(p.name); onChange({ ...study, pdfs: study.pdfs.filter((x) => x.id !== p.id) }); },
+      },
     ]);
 
+  if (!WebView) {
+    return (
+      <View style={{ padding: 16 }}>
+        <View style={s.card}>
+          <Text style={s.subName}>📰 Sujas Rajasthan</Text>
+          <Text style={[s.muted, { marginTop: 6 }]}>Reading inside the app needs the latest app version (1.2.0). For now it opens in your browser.</Text>
+          <Pressable onPress={() => Linking.openURL(SUJAS_URL)}><Text style={s.link}>Open Sujas page ↗</Text></Pressable>
+        </View>
+      </View>
+    );
+  }
+
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
-      <View style={[s.card, { backgroundColor: '#FFF6E8', borderColor: '#F4D9A8' }]}>
-        <Text style={s.subName}>📰 Sujas Rajasthan</Text>
-        <Text style={[s.muted, { marginTop: 4 }]}>
-          DIPR's monthly magazine (Hindi). Open an issue, then tap "Save" below with its PDF link to keep it here.
-        </Text>
-        <Pressable onPress={() => onOpen(SOURCES[0].items[0])}>
-          <Text style={s.link}>Open DIPR Sujas (official) →</Text>
+    <View style={{ flex: 1, marginTop: 8 }}>
+      <View style={s.webBar}>
+        <Pressable disabled={!canBack} onPress={() => web.current?.goBack()} hitSlop={8}>
+          <Text style={[s.webBtn, !canBack && { color: '#C4C9D4' }]}>‹ Back</Text>
         </Pressable>
-        <Pressable onPress={() => onOpen(SOURCES[0].items[1])}>
-          <Text style={s.link}>Month-wise Sujas PDFs →</Text>
+        <Pressable onPress={() => web.current?.reload()} hitSlop={8}><Text style={s.webBtn}>↻</Text></Pressable>
+        <View style={{ flex: 1 }} />
+        <Pressable onPress={() => setShowDl(true)} hitSlop={8}>
+          <Text style={s.webBtn}>⬇ Downloads ({pdfs.length})</Text>
         </Pressable>
       </View>
-
-      <View style={s.card}>
-        <Text style={s.subName}>⭐ My PDFs</Text>
-        <Text style={[s.muted, { marginTop: 4, marginBottom: 8 }]}>
-          Save any PDF or page link (Sujas issue, RPSC paper, Yojana…). Tip: in the reader, tap "Open ↗", long-press the PDF link and copy it.
-        </Text>
-        <TextInput style={s.input} value={title} onChangeText={setTitle} placeholder="Name, e.g. Sujas Nov 2026" placeholderTextColor="#9AA3B8" />
-        <View style={[s.row, { marginTop: 8 }]}>
-          <TextInput
-            style={[s.input, { flex: 1 }]}
-            value={url}
-            onChangeText={setUrl}
-            placeholder="https://…pdf"
-            placeholderTextColor="#9AA3B8"
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-          />
-          <Pressable style={s.addBtn} onPress={save}>
-            <Text style={s.addBtnText}>Save</Text>
-          </Pressable>
+      <WebView
+        ref={web}
+        source={{ uri: SUJAS_URL }}
+        style={{ flex: 1 }}
+        onNavigationStateChange={(n) => setCanBack(n.canGoBack)}
+        onShouldStartLoadWithRequest={(req) => {
+          if (isPdfUrl(req.url)) { openPdf(req.url); return false; }
+          return true;
+        }}
+        onFileDownload={({ nativeEvent }) => nativeEvent.downloadUrl && openPdf(nativeEvent.downloadUrl)}
+        setSupportMultipleWindows={false}
+        startInLoadingState
+      />
+      {!!busy && (
+        <View style={s.busy}>
+          <ActivityIndicator color="#fff" />
+          <Text style={{ color: '#fff', fontWeight: '700', marginLeft: 10 }}>{busy}</Text>
         </View>
-        {pdfs.length === 0 && <Text style={[s.muted, { marginTop: 10 }]}>Nothing saved yet.</Text>}
-        {pdfs.map((p) => (
-          <Pressable key={p.id} style={s.docRow} onPress={() => onOpen(p)} onLongPress={() => remove(p)}>
-            <Text style={{ fontSize: 20 }}>{/\.pdf/i.test(p.url) ? '📄' : '🌐'}</Text>
-            <View style={{ flex: 1, marginLeft: 10 }}>
-              <Text style={s.docTitle} numberOfLines={2}>{p.title}</Text>
-              <Text style={s.note} numberOfLines={1}>{p.url}</Text>
+      )}
+
+      <Modal visible={showDl} animationType="slide" transparent onRequestClose={() => setShowDl(false)}>
+        <View style={s.sheetWrap}>
+          <View style={s.sheet}>
+            <View style={s.rowBetween}>
+              <Text style={s.subName}>⬇ Downloaded PDFs</Text>
+              <Pressable onPress={() => setShowDl(false)} hitSlop={10}><Text style={s.webBtn}>Done</Text></Pressable>
             </View>
-          </Pressable>
-        ))}
-        {pdfs.length > 0 && <Text style={[s.note, { marginTop: 6 }]}>Long-press to remove.</Text>}
-      </View>
-
-      {SOURCES.map((g) => (
-        <View key={g.group} style={s.card}>
-          <Text style={s.subName}>{g.group}</Text>
-          {g.items.map((it) => (
-            <Pressable key={it.url} style={s.docRow} onPress={() => onOpen(it)}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.docTitle}>{it.title}</Text>
-                <Text style={s.note}>{it.note}</Text>
-              </View>
-              <Text style={s.chev}>›</Text>
-            </Pressable>
-          ))}
+            <ScrollView style={{ marginTop: 8 }}>
+              {pdfs.length === 0 && <Text style={[s.muted, { marginTop: 10 }]}>Nothing yet. Tap a PDF on the Sujas page — it downloads and opens here, and works offline later.</Text>}
+              {pdfs.map((p) => (
+                <Pressable key={p.id} style={s.docRow} onPress={() => { setShowDl(false); setPdf(p); }} onLongPress={() => remove(p)}>
+                  <Text style={{ fontSize: 20 }}>📄</Text>
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={s.docTitle} numberOfLines={2}>{p.title}</Text>
+                    <Text style={s.note}>{new Date(p.addedAt).toLocaleDateString('en-IN')}</Text>
+                  </View>
+                </Pressable>
+              ))}
+              {pdfs.length > 0 && <Text style={[s.note, { marginTop: 8 }]}>Long-press to delete.</Text>}
+            </ScrollView>
+          </View>
         </View>
-      ))}
-      <Text style={[s.muted, { textAlign: 'center' }]}>All sources are free. Pages open inside the app.</Text>
-    </ScrollView>
+      </Modal>
+
+      <PdfViewer doc={pdf} onClose={() => setPdf(null)} />
+    </View>
   );
 }
 
@@ -343,4 +339,9 @@ const s = StyleSheet.create({
   addBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
   docRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.track, marginTop: 4 },
   docTitle: { fontSize: 15, fontWeight: '700', color: C.text },
+  webBar: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.border },
+  webBtn: { color: C.primary, fontWeight: '700', fontSize: 15 },
+  busy: { position: 'absolute', left: 24, right: 24, bottom: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(17,24,39,0.9)', borderRadius: 12, paddingVertical: 14 },
+  sheetWrap: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.35)' },
+  sheet: { backgroundColor: C.card, borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 16, maxHeight: '70%', paddingBottom: 34 },
 });

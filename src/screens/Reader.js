@@ -14,6 +14,7 @@ try {
   WebView = null;
 }
 export const canReadInApp = !!WebView;
+export const WebViewComponent = WebView;
 
 /** Open a { title, url } in the in-app reader when possible, else the browser. */
 export function openDoc(doc, setDoc) {
