@@ -43,7 +43,7 @@ export default function Study({ study, onChange }) {
           {EXAMS.map((e) => (
             <SegBtn key={e.key} label={e.name} active={view === e.key} onPress={() => setView(e.key)} />
           ))}
-          <SegBtn label="📰 Sujas" active={view === 'read'} onPress={() => setView('read')} />
+          <SegBtn label="📚 GK" active={view === 'read'} onPress={() => setView('read')} />
         </View>
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -208,7 +208,16 @@ function AddTopic({ onAdd }) {
 }
 
 // ---------------- Read: Sujas page from DIPR ----------------
+const GK_SOURCES = [
+  { key: 'sujas', label: '📰 Sujas', url: SUJAS_URL },
+  { key: 'rasonly', label: '🗞️ RASOnly', url: 'https://rasonly.com/current-affairs/rajasthan' },
+  { key: 'springboard', label: '📘 Springboard', url: 'https://springboardindia.org/content/monthly-magazine' },
+  { key: 'utkarsh', label: '📗 Utkarsh', url: 'https://utkarsh.com/exams/rpsc-ras/rpsc-ras-current-affairs/ras-exam-daily-current-affairs-pdf-download-english-hindi' },
+];
+
 function ReadCorner({ study, onChange }) {
+  const [srcKey, setSrcKey] = useState('sujas');
+  const source = GK_SOURCES.find((x) => x.key === srcKey);
   const web = useRef(null);
   const [canBack, setCanBack] = useState(false);
   const [busy, setBusy] = useState('');
@@ -245,9 +254,11 @@ function ReadCorner({ study, onChange }) {
     return (
       <View style={{ padding: 16 }}>
         <View style={s.card}>
-          <Text style={s.subName}>📰 Sujas Rajasthan</Text>
-          <Text style={[s.muted, { marginTop: 6 }]}>Reading inside the app needs the latest app version (1.2.0). For now it opens in your browser.</Text>
-          <Pressable onPress={() => Linking.openURL(SUJAS_URL)}><Text style={s.link}>Open Sujas page ↗</Text></Pressable>
+          <Text style={s.subName}>📚 GK</Text>
+          <Text style={[s.muted, { marginTop: 6 }]}>Reading inside the app needs the latest app version (1.2.0). For now these open in your browser.</Text>
+          {GK_SOURCES.map((x) => (
+            <Pressable key={x.key} onPress={() => Linking.openURL(x.url)}><Text style={s.link}>{x.label} ↗</Text></Pressable>
+          ))}
         </View>
       </View>
     );
@@ -255,6 +266,17 @@ function ReadCorner({ study, onChange }) {
 
   return (
     <View style={{ flex: 1, marginTop: 8 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.chips}>
+        {GK_SOURCES.map((x) => (
+          <Pressable
+            key={x.key}
+            style={[s.chip, srcKey === x.key && s.chipOn]}
+            onPress={() => { setSrcKey(x.key); setCanBack(false); }}
+          >
+            <Text style={[s.chipText, srcKey === x.key && s.chipTextOn]}>{x.label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
       <View style={s.webBar}>
         <Pressable disabled={!canBack} onPress={() => web.current?.goBack()} hitSlop={8}>
           <Text style={[s.webBtn, !canBack && { color: '#C4C9D4' }]}>‹ Back</Text>
@@ -267,7 +289,8 @@ function ReadCorner({ study, onChange }) {
       </View>
       <WebView
         ref={web}
-        source={{ uri: SUJAS_URL }}
+        key={source.key}
+        source={{ uri: source.url }}
         style={{ flex: 1 }}
         onNavigationStateChange={(n) => setCanBack(n.canGoBack)}
         onShouldStartLoadWithRequest={(req) => {
@@ -293,7 +316,7 @@ function ReadCorner({ study, onChange }) {
               <Pressable onPress={() => setShowDl(false)} hitSlop={10}><Text style={s.webBtn}>Done</Text></Pressable>
             </View>
             <ScrollView style={{ marginTop: 8 }}>
-              {pdfs.length === 0 && <Text style={[s.muted, { marginTop: 10 }]}>Nothing yet. Tap a PDF on the Sujas page — it downloads and opens here, and works offline later.</Text>}
+              {pdfs.length === 0 && <Text style={[s.muted, { marginTop: 10 }]}>Nothing yet. Tap a PDF on any GK page — it downloads and opens here, and works offline later.</Text>}
               {pdfs.map((p) => (
                 <Pressable key={p.id} style={s.docRow} onPress={() => { setShowDl(false); setPdf(p); }} onLongPress={() => remove(p)}>
                   <Text style={{ fontSize: 20 }}>📄</Text>
@@ -343,6 +366,11 @@ const s = StyleSheet.create({
   addBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
   docRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.track, marginTop: 4 },
   docTitle: { fontSize: 15, fontWeight: '700', color: C.text },
+  chips: { paddingHorizontal: 12, paddingVertical: 6, gap: 8 },
+  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: C.track },
+  chipOn: { backgroundColor: C.primary },
+  chipText: { fontSize: 14, fontWeight: '700', color: C.sub },
+  chipTextOn: { color: '#fff' },
   webBar: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.border },
   webBtn: { color: C.primary, fontWeight: '700', fontSize: 15 },
   busy: { position: 'absolute', left: 24, right: 24, bottom: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(17,24,39,0.9)', borderRadius: 12, paddingVertical: 14 },
