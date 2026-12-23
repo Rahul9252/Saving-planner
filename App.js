@@ -25,6 +25,7 @@ import Recurring, { PendingCredits } from './src/screens/Recurring';
 import Todo from './src/screens/Todo';
 import Expense from './src/screens/Expense';
 import Study from './src/screens/Study';
+import Library from './src/screens/Library';
 import { visibleTabs, PLAN_TABS } from './src/tabs';
 
 const APP_NAME = 'Everyday Planner';
@@ -433,7 +434,7 @@ function Main() {
         )}
       </>
   );
-  const fullScreenTab = tab === 'todo' || tab === 'expense' || tab === 'study';
+  const fullScreenTab = tab === 'todo' || tab === 'expense' || tab === 'study' || tab === 'pdfs';
 
   // ---------- Main app ----------
   return (
@@ -450,6 +451,8 @@ function Main() {
               onReopen={reopenTask}
               onDelete={deleteTasks}
             />
+          ) : tab === 'pdfs' ? (
+            <Library library={state.library} onChange={(library) => update({ library })} />
           ) : tab === 'study' ? (
             <Study study={state.study} onChange={(study) => update({ study })} />
           ) : (
